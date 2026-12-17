@@ -1,0 +1,19 @@
+// Drillionaire: one source tree (common/) built for three loaders, Minecraft 1.20.1.
+//   gradlew build   -> build/libs/drillionaire-forge-<ver>.jar, drillionaire-neoforge-<ver>.jar, drillionaire-fabric-<ver>.jar
+//   gradlew :forge:runClient   :neoforge:runClient   :fabric:runClient
+// No plugins here on purpose: ForgeGradle and Loom each live only in their own subproject.
+
+subprojects {
+    // every loader jar is also copied to the root build/libs
+    afterEvaluate {
+        tasks.named('build') {
+            doLast {
+                def out = project.ext.has('releaseJar') ? project.ext.releaseJar.get() : tasks.jar.archiveFile.get()
+                copy {
+                    from out
+                    into rootProject.layout.buildDirectory.dir('libs')
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,36 @@
+# eclipse
+bin
+*.launch
+.settings
+.metadata
+.classpath
+.project
+
+# idea
+out
+*.ipr
+*.iws
+*.iml
+.idea
+
+# gradle
+build/
+.gradle
+
+# other
+eclipse
+.vscode
+# dev game folders (test worlds, screenshots, logs)
+/run/
+/neoforge/run/
+/fabric/run/
+/fabric/run-server/
+/fabric/run-gametest/
+/run-data/
+# other mods for the dev client (gradlew :forge:runClient)
+/devmods/
+logs
+*.log
+
+# Files from Forge MDK
+forge*changelog.txt
