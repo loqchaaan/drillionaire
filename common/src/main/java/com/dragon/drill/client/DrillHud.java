@@ -28,6 +28,7 @@ public final class DrillHud {
             panel(g, mc.font, hud, fever, w);
             combo(g, mc.font, w, h, pt);
             collapseCountdown(g, mc.font, w, h, pt);
+            ToolHud.render(g, w, h, pt);
             if (hud.glide()) {
                 Component tip = Component.translatable("drillionaire.hud.glide");
                 int c = DrillClient.ticks / 5 % 2 == 0 ? 0xFFFFFF : 0x80FFFF;

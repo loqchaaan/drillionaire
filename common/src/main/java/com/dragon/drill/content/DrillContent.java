@@ -26,6 +26,9 @@ public final class DrillContent {
     public static Supplier<PitBlock> GOLD_VEIN, DIAMOND_VEIN, VOID_CRYSTAL, ANCHOR, ANCHOR_PILLAR, CORE, CORE_PILLAR, METEOR_CORE;
     public static Supplier<Block> PIT_WALL;
     public static Supplier<Item> ABYSS_PICK;
+    /** The tools (index = Tool ordinal). */
+    @SuppressWarnings("unchecked")
+    public static final Supplier<Item>[] TOOLS = new Supplier[com.dragon.drill.game.Tool.values().length];
 
     private DrillContent() {}
 
@@ -59,6 +62,10 @@ public final class DrillContent {
         PIT_WALL = Platform.register(Registries.BLOCK, "pit_wall", () -> new Block(pit(MapColor.COLOR_BLACK, SoundType.STONE)));
         ABYSS_PICK = Platform.register(Registries.ITEM, "abyss_pick", () -> new AbyssPickItem(new Item.Properties().stacksTo(1)));
         Platform.addToCreativeTab(CreativeModeTabs.TOOLS_AND_UTILITIES, ABYSS_PICK);
+        for (com.dragon.drill.game.Tool t : com.dragon.drill.game.Tool.values()) {
+            TOOLS[t.ordinal()] = Platform.register(Registries.ITEM, "abyss_" + t.id, () -> new AbyssToolItem(t, new Item.Properties().stacksTo(1)));
+            Platform.addToCreativeTab(CreativeModeTabs.TOOLS_AND_UTILITIES, TOOLS[t.ordinal()]);
+        }
     }
 
     /** The real block for a cell. */

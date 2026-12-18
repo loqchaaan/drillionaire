@@ -21,7 +21,7 @@ import java.util.Locale;
 public class UpgradeScreen extends Screen {
     private static final int ROW_H = 24, PANEL_W = 340;
     private final List<Button[]> rows = new ArrayList<>();
-    private Button collapseYes, collapseNo, tree, buyAll;
+    private Button collapseYes, collapseNo, tree, buyAll, toolsBtn;
     private int left, top;
 
     public UpgradeScreen() {
@@ -32,7 +32,7 @@ public class UpgradeScreen extends Screen {
     protected void init() {
         rows.clear();
         left = (width - PANEL_W) / 2;
-        top = Math.max(30, (height - (Upgrade.values().length * ROW_H + 70)) / 2);
+        top = Math.max(30, (height - (Upgrade.values().length * ROW_H + 94)) / 2);
         for (Upgrade u : Upgrade.values()) {
             int y = top + 22 + u.ordinal() * ROW_H;
             int bx = left + PANEL_W - 3 * 34;
@@ -48,8 +48,10 @@ public class UpgradeScreen extends Screen {
                 b -> Network.sendToServer(new CollapsePacket(false))).bounds(left + PANEL_W / 2 + 64, by, PANEL_W / 2 - 64, 20).build());
         buyAll = addRenderableWidget(Button.builder(Component.translatable("drillionaire.screen.buy_all"),
                 b -> Network.sendToServer(new BuyPacket(-1, -1))).bounds(left + PANEL_W - 236, top - 24, 100, 20).build());
-        tree = addRenderableWidget(Button.builder(Component.empty(), b -> minecraft.setScreen(new SkillTreeScreen()))
+        tree = addRenderableWidget(Button.builder(Component.empty(), b -> minecraft.setScreen(SkillTreeScreen.forSkills()))
                 .bounds(left + PANEL_W - 130, top - 24, 130, 20).build());
+        toolsBtn = addRenderableWidget(Button.builder(Component.translatable("drillionaire.screen.tools"), b -> minecraft.setScreen(new ToolScreen()))
+                .bounds(left, by + 24, PANEL_W, 20).build());
         refresh();
     }
 
@@ -97,7 +99,7 @@ public class UpgradeScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float pt) {
         renderBackground(g);
-        g.fill(left - 6, top - 6, left + PANEL_W + 6, top + 54 + Upgrade.values().length * ROW_H, 0xC0101018);
+        g.fill(left - 6, top - 6, left + PANEL_W + 6, top + 78 + Upgrade.values().length * ROW_H, 0xC0101018);
         g.drawString(font, title, left, top - 18, 0xFFD23F, true);
         g.drawString(font, ClientState.g().format() + " G", left, top + 6, 0xFFD23F, true);
         HudSyncPacket hud = ClientState.hud;

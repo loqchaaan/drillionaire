@@ -10,9 +10,13 @@ import com.dragon.drill.game.Layer;
 import com.dragon.drill.game.Lobby;
 import com.dragon.drill.game.Pit;
 import com.dragon.drill.game.PlayerState;
+import com.dragon.drill.game.Tool;
+import com.dragon.drill.game.ToolSkills;
+import com.dragon.drill.game.ToolTree;
 import com.dragon.drill.game.Upgrade;
 import com.dragon.drill.game.skill.Relic;
 import com.dragon.drill.game.skill.Skill;
+import com.dragon.drill.game.skill.SkillSet;
 import com.dragon.drill.math.BigNum;
 import com.dragon.drill.network.SkillPacket;
 import com.mojang.authlib.GameProfile;
@@ -145,6 +149,22 @@ public class DrillTests {
         s.skills.add(Skill.M08);
         AbyssGame.skillAction(p, SkillPacket.TAKE, Skill.M11.ordinal());
         check(h, !s.skills.has(Skill.M11), "keystones only from the 2nd run");
+        // v0.5: ranked nodes (0/5) and bridges to the next branch
+        s.spBonus += 10;
+        s.skills.add(Skill.M04);
+        int spR = s.spAvailable(d.maxDepthRun);
+        for (int i = 0; i < 6; i++) AbyssGame.skillAction(p, SkillPacket.TAKE, Skill.M13.ordinal());
+        check(h, s.skills.rank(Skill.M13) == 5, "M13 stops at 5/5: " + s.skills.rank(Skill.M13));
+        check(h, s.spAvailable(d.maxDepthRun) == spR - 5, "5 ranks cost 5 SP: " + spR + " -> " + s.spAvailable(d.maxDepthRun));
+        AbyssGame.skillAction(p, SkillPacket.TAKE, Skill.M19.ordinal());
+        check(h, !s.skills.has(Skill.M19), "the bridge M19 needs M07 or E04");
+        s.skills.add(Skill.E04);
+        AbyssGame.skillAction(p, SkillPacket.TAKE, Skill.M19.ordinal());
+        check(h, s.skills.has(Skill.M19), "M19 from the next branch's side (E04)");
+        // old saves (one bit per skill) still load
+        SkillSet old = new SkillSet();
+        old.setBits(new long[]{1L | 1L << 63, 1L << (Skill.C12.ordinal() - 64)});
+        check(h, old.has(Skill.M01) && old.has(Skill.values()[63]) && old.has(Skill.C12) && old.count() == 3, "old skill bits load");
 
         // the widening at depth 20: 65x65, anchors, and a core on layer 20
         AbyssGame.setDepth(server, 19);
@@ -161,6 +181,54 @@ public class DrillTests {
         AbyssGame.swing(abyss, d, p, s, new BlockPos(0, f.y, 0));
         check(h, f.coreLeft == 0, "one wide swing breaks the 3x3 core: " + f.coreLeft);
         check(h, s.spBonus > spBefore, "the core gives SP");
+        // v0.5 tools: buy the shovel (unlocked at depth 5), use it, cooldown
+        s.g = BigNum.of(1e40);
+        AbyssGame.skillAction(p, SkillPacket.BUY_TOOL, Tool.SWORD.ordinal());
+        check(h, !s.owns(Tool.SWORD), "the sword is locked until depth 80");
+        AbyssGame.skillAction(p, SkillPacket.BUY_TOOL, Tool.SHOVEL.ordinal());
+        check(h, s.owns(Tool.SHOVEL) && p.getInventory().contains(new net.minecraft.world.item.ItemStack(DrillContent.TOOLS[Tool.SHOVEL.ordinal()].get())),
+                "bought the shovel and got the item");
+        long blocksBefore = d.blocks;
+        p.setYRot(0);
+        ToolSkills.use(p, Tool.SHOVEL, 0);
+        ToolSkills.runPendingForTests(abyss, d);
+        check(h, d.blocks > blocksBefore + 20, "the shovel sweep broke blocks: " + (d.blocks - blocksBefore));
+        check(h, s.toolReadyAt[Tool.SHOVEL.ordinal()] > abyss.getGameTime() && !s.lastCastTotal.isZero(), "cooldown set and G counted");
+        long blocksMid = d.blocks;
+        ToolSkills.use(p, Tool.SHOVEL, 0);
+        ToolSkills.runPendingForTests(abyss, d);
+        check(h, d.blocks == blocksMid, "no second use during the cooldown");
+        AbyssGame.skillAction(p, SkillPacket.TOOL_POWER, Tool.SHOVEL.ordinal());
+        check(h, s.toolPower[Tool.SHOVEL.ordinal()] == 1, "shovel power Lv 1");
+        // the shovel's own tree: in order, the awakening needs all 3 branch ends, saved, kept through the collapse
+        int sh = Tool.SHOVEL.ordinal() * 16;
+        AbyssGame.skillAction(p, SkillPacket.TOOL_NODE, sh + ToolTree.AWAKEN);
+        check(h, ToolTree.rank(s.toolTree, Tool.SHOVEL, ToolTree.AWAKEN) == 0, "the awakening is locked at first");
+        for (int n : new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8}) AbyssGame.skillAction(p, SkillPacket.TOOL_NODE, sh + n);
+        AbyssGame.skillAction(p, SkillPacket.TOOL_NODE, sh + ToolTree.AWAKEN);
+        check(h, ToolTree.rank(s.toolTree, Tool.SHOVEL, ToolTree.AWAKEN) == 0, "not without node 9");
+        AbyssGame.skillAction(p, SkillPacket.TOOL_NODE, sh + 9);
+        AbyssGame.skillAction(p, SkillPacket.TOOL_NODE, sh + ToolTree.AWAKEN);
+        AbyssGame.skillAction(p, SkillPacket.TOOL_NODE, sh + 1);
+        check(h, ToolTree.rank(s.toolTree, Tool.SHOVEL, ToolTree.AWAKEN) == 1 && ToolTree.rank(s.toolTree, Tool.SHOVEL, 1) == 2,
+                "awakened, node 1 at rank 2");
+        PlayerState re = PlayerState.reloadForTests(s);
+        check(h, java.util.Arrays.equals(re.toolTree, s.toolTree) && re.owns(Tool.SHOVEL) && re.toolPower[Tool.SHOVEL.ordinal()] == 1,
+                "tools and the tree survive save + load");
+        // TNT: two throws at the same spot, the first blast sets off the second (crashed in v0.5 dev: list changed while iterating)
+        long maxBefore = d.maxDepthRun;
+        d.maxDepthRun = Math.max(d.maxDepthRun, 25);
+        AbyssGame.skillAction(p, SkillPacket.BUY_TOOL, Tool.TNT.ordinal());
+        check(h, s.owns(Tool.TNT) && s.tntCharges == 3, "TNT bought with 3 charges");
+        long blocksTnt = d.blocks;
+        ToolSkills.use(p, Tool.TNT, 0);
+        ToolSkills.shiftForTests(-10);   // the first one goes off 10 ticks before the second
+        ToolSkills.use(p, Tool.TNT, 0);
+        check(h, s.tntCharges == 1, "two charges used: " + s.tntCharges);
+        ToolSkills.runDueForTests(abyss, d, abyss.getGameTime() + 30);   // only the first is due: it sets off the second
+        ToolSkills.runPendingForTests(abyss, d);
+        check(h, d.blocks > blocksTnt, "the blasts broke blocks: " + (d.blocks - blocksTnt));
+        d.maxDepthRun = maxBefore;
 
         // collapse: alone in the pit, one yes is a majority
         AbyssGame.setDepth(server, 100);
@@ -170,6 +238,7 @@ public class DrillTests {
         check(h, d.relics == 4 && d.depth == 0 && d.prestiges == 1 && d.radius == Balance.RADIUS_START,
                 "collapse: relics " + d.relics + " depth " + d.depth + " radius " + d.radius);
         check(h, s.level(Upgrade.POWER) == 0 && s.g.isZero() && s.skills.count() == 0, "collapse resets upgrades, G and skills");
+        check(h, !s.owns(Tool.SHOVEL) && ToolTree.rank(s.toolTree, Tool.SHOVEL, ToolTree.AWAKEN) == 1, "tools reset, their trees stay");
 
         // phase 3: RP and relics
         check(h, d.rpTotal == 3 && s.rpAvailable(d.rpTotal) == 3, "RP after the first collapse: " + d.rpTotal);

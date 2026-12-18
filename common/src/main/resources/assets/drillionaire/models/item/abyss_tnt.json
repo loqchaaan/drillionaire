@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "drillionaire:item/abyss_tnt_0"
+  },
+  "overrides": [
+    { "predicate": { "custom_model_data": 1 }, "model": "drillionaire:item/abyss_tnt_1" },
+    { "predicate": { "custom_model_data": 2 }, "model": "drillionaire:item/abyss_tnt_2" },
+    { "predicate": { "custom_model_data": 3 }, "model": "drillionaire:item/abyss_tnt_3" },
+    { "predicate": { "custom_model_data": 4 }, "model": "drillionaire:item/abyss_tnt_4" },
+    { "predicate": { "custom_model_data": 5 }, "model": "drillionaire:item/abyss_tnt_5" }
+  ]
+}

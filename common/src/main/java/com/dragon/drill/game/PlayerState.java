@@ -31,6 +31,14 @@ public final class PlayerState {
     public int crits, golds, anchorsBroken, mvps, weakHits;
     public boolean respecUsed;
 
+    // this run's tools (the collapse resets them): bits of Tool, power and cooldown levels
+    public long tools;
+    public final int[] toolPower = new int[Tool.values().length];
+    /** Each tool's own tree (ToolTree), kept through the collapse: ranks, index = ToolTree.index. */
+    public final byte[] toolTree = new byte[Tool.values().length * ToolTree.NODES];
+    /** T21: +5% power per tool skill used this run (max 10). */
+    public int toolStacks;
+
     // relics (kept forever): bits of Relic, RP from true cores
     public long relics;
     public int rpBonus;
@@ -46,9 +54,16 @@ public final class PlayerState {
     public BlockPos weakPos;
     public long weakUntil, nextWeak;
     /** Skill timers (game ticks). */
-    public long critBoostUntil, gBoostUntil, unitBoostUntil, feverPenaltyUntil, handOfGodUntil;
+    public long critBoostUntil, gBoostUntil, unitBoostUntil, feverPenaltyUntil, handOfGodUntil, drillBoostUntil;
     public long lastUnit;
     public long glideReadyAt;
+    /** Tools: when each is ready again (game ticks), TNT charges, the fishing line, the last cast (for the co-op bonus). */
+    public final long[] toolReadyAt = new long[Tool.values().length];
+    public int tntCharges = Tool.TNT_CHARGES;
+    public long tntNextCharge, rodBiteAt = -1, toolCritUntil, toolSpeedUntil;
+    public BigNum lastCastTotal = BigNum.ZERO;
+    public long lastCastTick = -1000;
+    public int lastCastTool = -1;
 
     public PlayerState(UUID id) {
         this.id = id;
@@ -68,6 +83,10 @@ public final class PlayerState {
     public int spAvailable(long maxDepthRun) {
         return Balance.depthSkillPoints(maxDepthRun) + spBought + spBonus + (has(Relic.L01) ? 5 : 0) + (has(Relic.L04) ? 10 : 0)
                 - skills.spent();
+    }
+
+    public boolean owns(Tool t) {
+        return (tools & t.bit()) != 0;
     }
 
     public boolean has(Relic r) {
@@ -93,8 +112,14 @@ public final class PlayerState {
         achievements = 0;
         crits = golds = anchorsBroken = mvps = weakHits = 0;
         respecUsed = false;
+        tools = 0;
+        java.util.Arrays.fill(toolPower, 0);
+        java.util.Arrays.fill(toolReadyAt, 0);
+        toolStacks = 0;
+        tntCharges = Tool.TNT_CHARGES;
+        rodBiteAt = -1;
         if (has(Relic.L05)) levels[Upgrade.RANGE.ordinal()] = 1;
-        critBoostUntil = gBoostUntil = unitBoostUntil = feverPenaltyUntil = handOfGodUntil = 0;
+        critBoostUntil = gBoostUntil = unitBoostUntil = feverPenaltyUntil = handOfGodUntil = drillBoostUntil = 0;
         lastUnit = 0;
         weakPos = null;
     }
@@ -114,7 +139,7 @@ public final class PlayerState {
             t.putDouble("ry", ry);
             t.putDouble("rz", rz);
         }
-        t.putLongArray("skills", skills.toArray());
+        t.putByteArray("skillRanks", skills.toArray());
         t.putInt("spBought", spBought);
         t.putInt("spBonus", spBonus);
         t.putInt("achievements", achievements);
@@ -122,7 +147,16 @@ public final class PlayerState {
         t.putBoolean("respecUsed", respecUsed);
         t.putLong("relics", relics);
         t.putInt("rpBonus", rpBonus);
+        t.putLong("tools", tools);
+        t.putIntArray("toolPower", toolPower);
+        t.putByteArray("toolTree", toolTree);
+        t.putInt("toolStacks", toolStacks);
         return t;
+    }
+
+    /** Tests: save and load again. */
+    public static PlayerState reloadForTests(PlayerState s) {
+        return load(s.id, s.save());
     }
 
     static PlayerState load(UUID id, CompoundTag t) {
@@ -141,7 +175,8 @@ public final class PlayerState {
             s.ry = t.getDouble("ry");
             s.rz = t.getDouble("rz");
         }
-        s.skills.set(t.getLongArray("skills"));
+        if (t.contains("skillRanks")) s.skills.set(t.getByteArray("skillRanks"));
+        else s.skills.setBits(t.getLongArray("skills"));
         s.spBought = t.getInt("spBought");
         s.spBonus = t.getInt("spBonus");
         s.achievements = t.getInt("achievements");
@@ -156,6 +191,12 @@ public final class PlayerState {
         s.respecUsed = t.getBoolean("respecUsed");
         s.relics = t.getLong("relics");
         s.rpBonus = t.getInt("rpBonus");
+        s.tools = t.getLong("tools");
+        int[] tp = t.getIntArray("toolPower");
+        System.arraycopy(tp, 0, s.toolPower, 0, Math.min(tp.length, s.toolPower.length));
+        byte[] tt = t.getByteArray("toolTree");
+        System.arraycopy(tt, 0, s.toolTree, 0, Math.min(tt.length, s.toolTree.length));
+        s.toolStacks = t.getInt("toolStacks");
         s.lastUnit = s.g.unitIndex();
         return s;
     }

@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld_rod",
+  "textures": {
+    "layer0": "drillionaire:item/abyss_rod_3"
+  }
+}

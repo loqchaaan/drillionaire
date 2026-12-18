@@ -19,6 +19,8 @@ public interface ClientSink {
 
     default void onFx(FxPacket msg) {}
 
+    default void onToolFx(ToolFxPacket msg) {}
+
     default void openSkillTree() {}
 
     default void openUpgradeScreen() {}

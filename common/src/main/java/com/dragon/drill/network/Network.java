@@ -19,7 +19,7 @@ import java.util.function.Function;
  * Handlers always run on the main thread.
  */
 public final class Network {
-    public static final String VERSION = "3";
+    public static final String VERSION = "4";
     public static final ResourceLocation CHANNEL = new ResourceLocation(Drillionaire.MODID, "main");
 
     /** toServer: handler on the server (with the sender); toClient: handler on the client. Exactly one is set. */
@@ -52,7 +52,8 @@ public final class Network {
                     (m, p) -> AbyssGame.skillAction(p, m.action(), m.skill())),
             toClient(8, "skills", SkillSyncPacket.class, SkillSyncPacket::encode, SkillSyncPacket::decode,
                     m -> Drillionaire.client.onSkills(m)),
-            toClient(9, "fx", FxPacket.class, FxPacket::encode, FxPacket::decode, m -> Drillionaire.client.onFx(m)));
+            toClient(9, "fx", FxPacket.class, FxPacket::encode, FxPacket::decode, m -> Drillionaire.client.onFx(m)),
+            toClient(10, "toolfx", ToolFxPacket.class, ToolFxPacket::encode, ToolFxPacket::decode, m -> Drillionaire.client.onToolFx(m)));
 
     private Network() {}
 

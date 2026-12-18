@@ -20,6 +20,11 @@ public final class ClientState {
     public static int sp, spBought, achievements, rp;
     public static long relics;
     public static boolean respecUsed;
+    /** Tools: bits of Tool, power / cooldown levels, TNT charges; the fishing bite (client ticks, -1 none). */
+    public static long tools;
+    public static int[] toolPower = new int[com.dragon.drill.game.Tool.values().length];
+    public static byte[] toolTree = new byte[com.dragon.drill.game.Tool.values().length * com.dragon.drill.game.ToolTree.NODES];
+    public static int tntCharges, rodBiteTick = -1, rodWindow = 4;
     public static int combo;
     public static int comboTick = -1000;
     /** The weak point shown to you, and until which client tick. */
@@ -88,9 +93,7 @@ public final class ClientState {
 
     /** Same discounts as the server (skills). */
     public static double costMult(Upgrade u) {
-        double m = has(Skill.E03) ? 0.92 : 1;
-        if (u == Upgrade.DRILL && has(Skill.A03)) m *= 0.88;
-        return m;
+        return skills.costMult(u == Upgrade.DRILL);
     }
 
     public static int maxLevel(Upgrade u) {
@@ -98,7 +101,7 @@ public final class ClientState {
     }
 
     public static double milestone() {
-        return has(Skill.E07) ? 2.4 : 2;
+        return skills.milestone();
     }
 
     public static int collapseTicks() {

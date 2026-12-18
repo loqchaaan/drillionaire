@@ -1,12 +1,9 @@
 package com.dragon.drill.game.skill;
 
 /**
- * The mining skill tree: 7 branches x 12 nodes, paid with SP, reset by the collapse (DESIGN.md §12).
- * Every branch has the same shape:
- * <pre>
- *   01 -> 02, 03;  02 -> 04, 05;  03 -> 06, 07;  08 (04|05), 09 (05|06, showcase), 10 (06|07);
- *   11 keystone (08|10, from the 2nd run);  12 ultimate (09, from the 2nd run)
- * </pre>
+ * The mining skill tree: 8 branches x 21 nodes (T, tools, since v0.5), paid with SP, reset by the collapse (DESIGN.md §12, §0.7).
+ * 01-12 are the v0.2 nodes (09 showcase, 11 keystone and 12 ultimate from the 2nd run), 13-18 are ranked (0/5),
+ * 19-21 are bridges to the next branch. See {@link #prereqs()} for the shape.
  * Japanese and English text live here (the client picks by its language).
  */
 public enum Skill {
@@ -100,12 +97,108 @@ public enum Skill {
     C09(Branch.C, "共鳴テザー", "Resonant Tether", "[演出] 仲間と光の糸でつながる。坑の全員の G +10%", "[Show] Light tethers. Everyone's G +10%"),
     C10(Branch.C, "後発ケア", "Catch-up Care", "自分より強化の合計 Lv が低い人の G +25%", "Players with fewer upgrade levels than you: G +25%"),
     C11(Branch.C, "聖女の献身", "Saint's Devotion", "[KS] 自分の採掘力と G -60%。代わりにほかの全員の採掘力 ×1.6、おすそ分け 25%、寄与 ×3", "[KS] You -60%; everyone else's power ×1.6, your share 25%, fever gain ×3"),
-    C12(Branch.C, "響鳴する深淵", "Resounding Abyss", "[奥義] フィーバー中に誰かが虚空結晶かコアを割ると 全員 +5秒・倍率 +5（3回まで）", "[Ult] In fever, voids/cores give +5s and +5 multiplier (3 times)");
+    C12(Branch.C, "響鳴する深淵", "Resounding Abyss", "[奥義] フィーバー中に誰かが虚空結晶かコアを割ると 全員 +5秒・倍率 +5（3回まで）", "[Ult] In fever, voids/cores give +5s and +5 multiplier (3 times)"),
+
+    // ================================================================ v0.5: ranked nodes (13-18) and bridges (19-21)
+    // Added at the end so the old ordinals (saves) stay the same. Ranked nodes: the text is per rank.
+    // Bridges belong to a branch and lead to the next one (M→E→F→J→A→D→C→T→M).
+    M13(Branch.M, "研磨", "Whetstone", "採掘力 +6%", "Power +6%"),
+    M14(Branch.M, "見切り", "Keen Eye", "クリティカル率 +1%", "Crit chance +1%"),
+    M15(Branch.M, "連打の才", "Drummer", "コンボ上限 +10", "Combo cap +10"),
+    M16(Branch.M, "致命の刃", "Lethal Edge", "クリティカル倍率 +0.3", "Crit multiplier +0.3"),
+    M17(Branch.M, "超越の刃", "Transcendent Edge", "超クリティカル率 +0.1%", "Super crit chance +0.1%"),
+    M18(Branch.M, "疾風", "Gale", "スイング速度 +3%", "Swing speed +3%"),
+    M19(Branch.M, "換金の一撃", "Cash Strike", "[橋] クリティカルで壊したブロックの G +50%", "[Bridge] Blocks broken by crits: G +50%"),
+    M20(Branch.M, "コンボ配当", "Combo Dividend", "[橋] コンボ 50 以上の間 G +30%", "[Bridge] G +30% while at 50+ combo"),
+    M21(Branch.M, "黄金の連打", "Golden Barrage", "[橋] コンボ 100 ごとに G ×1.1（最大 ×1.5）", "[Bridge] G ×1.1 per 100 combo (max ×1.5)"),
+
+    E13(Branch.E, "金勘定", "Bookkeeping", "獲得 G +6%", "G +6%"),
+    E14(Branch.E, "相場観", "Market Sense", "G で買う強化が 1.5% 安くなる", "G upgrades cost 1.5% less"),
+    E15(Branch.E, "崩落の配当", "Collapse Dividend", "層ブレイクのボーナス +8%", "Layer break bonus +8%"),
+    E16(Branch.E, "賞金上乗せ", "Bounty Bonus", "コアの報酬 +15%", "Core reward +15%"),
+    E17(Branch.E, "不労所得", "Passive Income", "オフライン中の稼ぎ +15%", "Offline earnings +15%"),
+    E18(Branch.E, "節目の利子", "Milestone Interest", "25Lv ごとの倍率 +0.04", "Milestone multiplier +0.04"),
+    E19(Branch.E, "祭りの屋台", "Festival Stall", "[橋] フィーバー中 G +40%", "[Bridge] G +40% in fever"),
+    E20(Branch.E, "前祝い", "Early Toast", "[橋] 層ブレイクでフィーバーゲージ +8%", "[Bridge] Layer breaks: fever gauge +8%"),
+    E21(Branch.E, "祝祭バブル", "Festive Bubble", "[橋] フィーバー中に G の単位が上がると +2秒（1回のフィーバーで最大 +6秒）", "[Bridge] A new G unit in fever: +2s (max +6s a fever)"),
+
+    F13(Branch.F, "火種", "Kindling", "自分のフィーバー寄与 +6%", "Your fever gain +6%"),
+    F14(Branch.F, "持続燃焼", "Slow Burn", "フィーバー +0.4秒（坑の全員、いちばん高い人の段数）", "Fever +0.4s (everyone, highest rank in the pit)"),
+    F15(Branch.F, "熱量", "Heat", "自分のフィーバー倍率 +1", "Your fever multiplier +1"),
+    F16(Branch.F, "灼熱の財", "Scorching Wealth", "フィーバー中 G +8%", "G +8% in fever"),
+    F17(Branch.F, "燃えさし", "Embers", "フィーバー終了後 ゲージが 4% から始まる（全員）", "After fever the gauge starts at 4% (everyone)"),
+    F18(Branch.F, "熱狂の目", "Frenzied Eye", "フィーバー中 クリティカル率 +2%", "Crit chance +2% in fever"),
+    F19(Branch.F, "熱の目利き", "Hot Appraisal", "[橋] フィーバー中 鉱脈の報酬 +30%", "[Bridge] Vein rewards +30% in fever"),
+    F20(Branch.F, "当たりの熱", "Lucky Heat", "[橋] 金脈を割ると フィーバーゲージ +2%", "[Bridge] Gold veins: fever gauge +2%"),
+    F21(Branch.F, "炎のダイヤ", "Flame Diamond", "[橋] フィーバー中のダイヤ脈・虚空結晶 ×2", "[Bridge] Diamonds and voids ×2 in fever"),
+
+    J13(Branch.J, "目利き", "Prospector", "金脈の出現 +6%（全員、いちばん高い人の段数）", "Gold veins +6% (everyone, highest rank)"),
+    J14(Branch.J, "純金", "Pure Gold", "金脈の倍率 +3", "Gold multiplier +3"),
+    J15(Branch.J, "宝石商", "Jeweller", "ダイヤ脈の報酬 +8%", "Diamond reward +8%"),
+    J16(Branch.J, "大当たり体質", "Lucky Streak", "鉱脈の報酬 +4%", "Vein rewards +4%"),
+    J17(Branch.J, "太っ腹", "Big-Hearted", "自分のジャックポットのおすそ分け +1%", "Your jackpot share +1%"),
+    J18(Branch.J, "二度見", "Double Take", "鉱脈を割ると もう 1回 当たる確率 +1%", "Veins: +1% chance to pay twice"),
+    J19(Branch.J, "採掘ロボの嗅覚", "Robot Nose", "[橋] ドリルで割った鉱脈の報酬 +50%", "[Bridge] Veins broken by the drill: +50%"),
+    J20(Branch.J, "火花のドリル", "Spark Drill", "[橋] ドリルが 3% でクリティカル", "[Bridge] The drill crits 3% of the time"),
+    J21(Branch.J, "黄金ドリル", "Golden Drill", "[橋] ドリルで壊したブロックが 0.5% で金脈扱い", "[Bridge] Drill breaks: 0.5% count as gold"),
+
+    A13(Branch.A, "高出力モーター", "Big Motor", "ドリル DPS +10%", "Drill DPS +10%"),
+    A14(Branch.A, "量産", "Mass Production", "自動ドリルの強化が 1.5% 安くなる", "Drill upgrades cost 1.5% less"),
+    A15(Branch.A, "採算", "Margins", "ドリルで稼ぐ G +6%", "Drill G +6%"),
+    A16(Branch.A, "徹甲ビット", "AP Bit", "ドリルのアンカー・コアへのダメージ +15%", "Drill +15% on anchors and cores"),
+    A17(Branch.A, "余剰電力", "Spare Power", "ドリル 1ヒットごとに フィーバーゲージに少し加算", "Each drill hit adds a little fever"),
+    A18(Branch.A, "振動ビット", "Vibro Bit", "ドリルの破壊の連鎖率 +4%", "Drill breaks chain +4%"),
+    A19(Branch.A, "掘削アーム", "Digger Arm", "[橋] ドリルのターゲット +1", "[Bridge] Drill targets +1"),
+    A20(Branch.A, "地ならし", "Grader", "[橋] 範囲 Lv 1 ごとに ドリル DPS +10%", "[Bridge] Drill DPS +10% per range level"),
+    A21(Branch.A, "層ごと掘削機", "Layer Eater", "[橋] 層ブレイク後 5秒間 ドリル ×3", "[Bridge] Drill ×3 for 5s after a layer break"),
+
+    D13(Branch.D, "地割れ", "Fissure", "連鎖率 +1%", "Chain +1%"),
+    D14(Branch.D, "衝撃拡散", "Spread Shock", "範囲攻撃の まわりのブロックへのダメージ +6%", "Range hits +6% on the outer blocks"),
+    D15(Branch.D, "楔打ち", "Wedge", "アンカーへのダメージ +10%", "+10% damage to anchors"),
+    D16(Branch.D, "身軽", "Nimble", "坑の中で 移動速度 +4%", "Move speed +4% in the pit"),
+    D17(Branch.D, "崩しの理", "Art of Collapse", "層ブレイクに必要な割合 -1%（全員、いちばん高い人の段数）", "Layers fall 1% earlier (everyone, highest rank)"),
+    D18(Branch.D, "広域収益", "Wide Profit", "範囲で壊したブロックの G +5%", "Range breaks G +5%"),
+    D19(Branch.D, "共同掘削", "Joint Dig", "[橋] 坑にほかのプレイヤーがいると 連鎖率 +5%", "[Bridge] Chain +5% when others are in the pit"),
+    D20(Branch.D, "号令", "Rally Cry", "[橋] アンカーを折ると 坑の全員 5秒間 採掘力 +30%", "[Bridge] Breaking an anchor: everyone's power +30% for 5s"),
+    D21(Branch.D, "大地の合唱", "Earth Chorus", "[橋] 坑の 1人ごとに 範囲で壊した G +8%", "[Bridge] Range breaks G +8% per player in the pit"),
+
+    C13(Branch.C, "連帯", "Solidarity", "坑のほかのプレイヤー 1人ごとに 採掘力 +3%（最大 +60%）", "Power +3% per other player (max +60%)"),
+    C14(Branch.C, "受け取り上手", "Gracious", "もらうおすそ分け +8%", "Shares you receive +8%"),
+    C15(Branch.C, "鼓舞", "Inspire", "坑のほかの全員の 採掘力 +2%", "Everyone else's power +2%"),
+    C16(Branch.C, "分かち合い", "Sharing", "坑のほかの全員の G +2%", "Everyone else's G +2%"),
+    C17(Branch.C, "絆の延長", "Longer Bond", "シンクロ崩落の猶予 +0.5秒（全員、いちばん高い人の段数）", "Sync collapse window +0.5s (everyone, highest rank)"),
+    C18(Branch.C, "仲間の熱", "Shared Heat", "坑のほかのプレイヤー 1人ごとに フィーバー寄与 +3%", "Fever gain +3% per other player"),
+    C19(Branch.C, "息を合わせて", "In Step", "[橋] 坑のほかのプレイヤー 1人ごとに クリティカル率 +1%（最大 +5%）", "[Bridge] Crit +1% per other player (max +5%)"),
+    C20(Branch.C, "応援コンボ", "Cheer Combo", "[橋] コンボが切れても 坑の人数 ×10 は残る", "[Bridge] A broken combo keeps 10 per player in the pit"),
+    C21(Branch.C, "共鳴連撃", "Resonant Strikes", "[橋] 坑の全員の 採掘力 +10%", "[Bridge] Everyone's power +10%"),
+
+    // ---------------------------------------------------------------- T: tools (v0.5, the 8th branch; bridges lead to M)
+    T01(Branch.T, "道具の心得", "Tool Lore", "道具の技の威力 +25%", "Tool skills +25% damage"),
+    T02(Branch.T, "早業", "Quick Hands", "道具のクールタイム -8%", "Tool cooldowns -8%"),
+    T03(Branch.T, "手際", "Deftness", "道具の技で稼ぐ G +20%", "G from tool skills +20%"),
+    T04(Branch.T, "土竜", "Mole", "シャベル: 扇が広く・遠くなる", "Shovel: a wider, longer sweep"),
+    T05(Branch.T, "樵の勘", "Woodsman", "斧: 地割れが 1.5倍の長さ・幅 5", "Axe: the fault is 1.5× longer and 5 wide"),
+    T06(Branch.T, "火薬庫", "Powder Store", "TNT: 最大 +1個、爆発の半径 +2", "TNT: +1 charge, +2 blast radius"),
+    T07(Branch.T, "鍛冶の腕", "Smith's Arm", "ハンマー: ためが速い（最大まで 3秒 → 2秒）", "Hammer: full charge in 2s instead of 3s"),
+    T08(Branch.T, "多重矢", "Multishot", "弓: 矢の雨 +15本", "Bow: +15 arrows"),
+    T09(Branch.T, "雷神の目", "Storm Eye", "[演出] トライデントの雷が金色に。跳ねる回数 +5", "[Show] Golden lightning. +5 bounces"),
+    T10(Branch.T, "名人釣り師", "Master Angler", "釣り竿: 「ぴったり」の受付 +0.2秒、大物 ×1.5", "Rod: the perfect window +0.2s, catches ×1.5"),
+    T11(Branch.T, "一意専心", "Single Mind", "[KS] 剣以外の技が使えない。代わりに 剣のクールタイム -60%、威力 ×3", "[KS] Only the sword's skill works; its cooldown -60%, damage ×3"),
+    T12(Branch.T, "万象一閃", "Myriad Flash", "[奥義] 技を当てるたびに ほかの道具のクールタイム -3秒", "[Ult] Each tool skill cuts the other tools' cooldowns by 3s"),
+    T13(Branch.T, "研ぎ直し", "Regrind", "道具の技の威力 +8%", "Tool skills +8% damage"),
+    T14(Branch.T, "手入れ", "Upkeep", "道具のクールタイム -2%", "Tool cooldowns -2%"),
+    T15(Branch.T, "目利きの技", "Skilled Eye", "道具の技で稼ぐ G +6%", "G from tool skills +6%"),
+    T16(Branch.T, "祭りの技", "Festival Arts", "フィーバー中の技の威力 +10%", "Tool skills in fever +10% damage"),
+    T17(Branch.T, "熱い技", "Hot Moves", "技を使うと フィーバーゲージ +2%", "Using a tool skill: fever gauge +2%"),
+    T18(Branch.T, "息の合う技", "Duet", "連携の倍率 +0.2", "Co-op tool bonus +0.2"),
+    T19(Branch.T, "技後の冴え", "Afterglow Edge", "[橋] 技のあと 5秒間 クリティカル率 +15%", "[Bridge] Crit +15% for 5s after a tool skill"),
+    T20(Branch.T, "技のリズム", "Skill Rhythm", "[橋] 技で壊した 10ブロックごとに コンボ +1", "[Bridge] Combo +1 per 10 blocks a tool skill breaks"),
+    T21(Branch.T, "積み重ね", "Momentum Stack", "[橋] 技を使うたびに 採掘力 +5%（このラン中、最大 +50%）", "[Bridge] Power +5% per tool skill used this run (max +50%)");
 
     public enum Branch {
         M("採掘", "Mining", 0xFF6B6B), E("経済", "Economy", 0xFFD23F), F("フィーバー", "Fever", 0xFF8C1A),
         J("ジャックポット", "Jackpot", 0x55FFFF), A("自動化", "Automation", 0x9AE66E), D("範囲・破壊", "Destruction", 0xC08CFF),
-        C("協力", "Co-op", 0x6FA8FF);
+        C("協力", "Co-op", 0x6FA8FF), T("道具", "Tools", 0xFF7AD9);
 
         public final String nameJa, nameEn;
         public final int color;
@@ -117,10 +210,11 @@ public enum Skill {
         }
     }
 
-    private static final int[] COST = {1, 1, 1, 2, 2, 2, 2, 3, 4, 3, 5, 6};
+    /** SP per rank, by n (1..21). */
+    private static final int[] COST = {1, 1, 1, 2, 2, 2, 2, 3, 4, 3, 5, 6, 1, 1, 1, 1, 2, 2, 2, 3, 4};
 
     public final Branch branch;
-    /** 1..12 within the branch. */
+    /** 1..21 within the branch. */
     public final int n;
     public final String nameJa, nameEn, descJa, descEn;
 
@@ -133,8 +227,29 @@ public enum Skill {
         this.descEn = descEn;
     }
 
+    /** SP for one rank. */
     public int cost() {
         return COST[n - 1];
+    }
+
+    /** How many times it can be taken (ranked nodes: 5). */
+    public int maxRank() {
+        return ranked() ? 5 : 1;
+    }
+
+    public boolean ranked() {
+        return n >= 13 && n <= 18;
+    }
+
+    /** Leads to the next branch. */
+    public boolean bridge() {
+        return n >= 19;
+    }
+
+    /** The branch a bridge leads to. */
+    public Branch next() {
+        Branch[] all = Branch.values();
+        return all[(branch.ordinal() + 1) % all.length];
     }
 
     public boolean keystone() {
@@ -151,14 +266,27 @@ public enum Skill {
 
     /** Collapses needed before it can be taken (keystones and ultimates: from the 2nd run). */
     public int minPrestiges() {
-        return n >= 11 ? 1 : 0;
+        return n == 11 || n == 12 ? 1 : 0;
+    }
+
+    private static Skill of(Branch b, int k) {
+        return valueOf(b.name() + (k < 10 ? "0" : "") + k);
     }
 
     private Skill sibling(int k) {
-        return valueOf(branch.name() + (k < 10 ? "0" : "") + k);
+        return of(branch, k);
     }
 
-    /** Any one of these must be taken first (empty: only the root). */
+    /**
+     * Any one of these must be taken first (empty: only the root). Every branch has the same shape:
+     * <pre>
+     *   01 -> 02, 03;  02 -> 04, 05;  03 -> 06, 07
+     *   13 (04)  08 (04|05)  09 (05|06)  10 (06|07)  14 (07)
+     *   11 KS (08|13)  15 (09)  16 (10|14)
+     *   17 (11|15)  12 ult (15)  18 (15|16)
+     *   bridges to the next branch: 19 (07|next 04), 20 (14|next 13), 21 (18|next 17)
+     * </pre>
+     */
     public Skill[] prereqs() {
         return switch (n) {
             case 1 -> new Skill[0];
@@ -168,8 +296,16 @@ public enum Skill {
             case 8 -> new Skill[]{sibling(4), sibling(5)};
             case 9 -> new Skill[]{sibling(5), sibling(6)};
             case 10 -> new Skill[]{sibling(6), sibling(7)};
-            case 11 -> new Skill[]{sibling(8), sibling(10)};
-            default -> new Skill[]{sibling(9)};
+            case 11 -> new Skill[]{sibling(8), sibling(13)};
+            case 12, 15 -> new Skill[]{sibling(n == 12 ? 15 : 9)};
+            case 13 -> new Skill[]{sibling(4)};
+            case 14 -> new Skill[]{sibling(7)};
+            case 16 -> new Skill[]{sibling(10), sibling(14)};
+            case 17 -> new Skill[]{sibling(11), sibling(15)};
+            case 18 -> new Skill[]{sibling(15), sibling(16)};
+            case 19 -> new Skill[]{sibling(7), of(next(), 4)};
+            case 20 -> new Skill[]{sibling(14), of(next(), 13)};
+            default -> new Skill[]{sibling(18), of(next(), 17)};
         };
     }
 

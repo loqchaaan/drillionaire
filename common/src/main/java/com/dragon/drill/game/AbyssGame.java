@@ -67,7 +67,7 @@ public final class AbyssGame {
     private static int particleBudget;
     private static boolean wasFever, inShockwave;
     /** Skills of the players in the pit this tick. */
-    private static Team team = Team.EMPTY;
+    static Team team = Team.EMPTY;
 
     private AbyssGame() {}
 
@@ -78,6 +78,8 @@ public final class AbyssGame {
         static final Team EMPTY = new Team(0);
         final int n;
         final int[] count = new int[Skill.values().length];
+        /** Ranked nodes: the highest rank in the pit and the sum of all ranks. */
+        final int[] maxRank = new int[Skill.values().length], rankSum = new int[Skill.values().length];
         final int[] relicCount = new int[Relic.values().length];
         final List<Integer> catchUpLevels = new ArrayList<>();
         int minLevels = Integer.MAX_VALUE;
@@ -99,11 +101,27 @@ public final class AbyssGame {
             return count[s.ordinal()] - (self.skills.has(s) ? 1 : 0);
         }
 
+        /** The highest rank anyone in the pit has. */
+        int top(Skill s) {
+            return maxRank[s.ordinal()];
+        }
+
+        /** The ranks the other players have, added up. */
+        int othersRank(Skill s, PlayerState self) {
+            return rankSum[s.ordinal()] - self.skills.rank(s);
+        }
+
         static Team of(AbyssData d, List<ServerPlayer> pit) {
             Team t = new Team(pit.size());
             for (ServerPlayer p : pit) {
                 PlayerState s = d.player(p.getUUID());
-                for (Skill k : Skill.values()) if (s.skills.has(k)) t.count[k.ordinal()]++;
+                for (Skill k : Skill.values()) {
+                    int r = s.skills.rank(k);
+                    if (r <= 0) continue;
+                    t.count[k.ordinal()]++;
+                    t.rankSum[k.ordinal()] += r;
+                    t.maxRank[k.ordinal()] = Math.max(t.maxRank[k.ordinal()], r);
+                }
                 for (Relic r : Relic.values()) if (s.has(r)) t.relicCount[r.ordinal()]++;
                 if (s.skills.has(C10)) t.catchUpLevels.add(s.totalLevels());
                 t.minLevels = Math.min(t.minLevels, s.totalLevels());
@@ -112,7 +130,7 @@ public final class AbyssGame {
         }
 
         Pit.Chances chances() {
-            return new Pit.Chances(has(J01) ? 1.3 : 1, has(J02) ? 1.0 / 30 : Balance.DIAMOND_LAYER_CHANCE,
+            return new Pit.Chances((has(J01) ? 1.3 : 1) * (1 + 0.06 * top(J13)), has(J02) ? 1.0 / 30 : Balance.DIAMOND_LAYER_CHANCE,
                     has(J05) ? 1.0 / 12000 : Balance.VOID_LAYER_CHANCE, has(Relic.W02) ? 1.6 : 1, has(Relic.W03), has(Relic.X06));
         }
 
@@ -141,18 +159,18 @@ public final class AbyssGame {
         return !(state.getBlock() instanceof PitBlock) && state.getBlock() != DrillContent.PIT_WALL.get();
     }
 
-    private static boolean feverOn(AbyssData d, long now) {
+    static boolean feverOn(AbyssData d, long now) {
         return now < d.feverUntil;
     }
 
-    private static double feverMultFor(PlayerState s, AbyssData d) {
+    static double feverMultFor(PlayerState s, AbyssData d) {
         SkillSet k = s.skills;
         double party = s.has(Relic.S05) ? (team.n >= 4 ? 15 : team.n >= 2 ? 5 : 0) : 0;
-        return (k.has(F11) ? 25 : Balance.FEVER_MULT) + (k.has(F03) ? 3 : 0) + (k.has(F08) ? 5 : 0) + d.feverBonusMult + party;
+        return (k.has(F11) ? 25 : Balance.FEVER_MULT) + (k.has(F03) ? 3 : 0) + (k.has(F08) ? 5 : 0) + k.rank(F15) + d.feverBonusMult + party;
     }
 
     /** The relic multiplier for this player (X01 makes each relic count more). */
-    private static double relic(PlayerState s, AbyssData d) {
+    static double relic(PlayerState s, AbyssData d) {
         return Balance.relicMult(d.relics, s.has(Relic.X01));
     }
 
@@ -163,18 +181,22 @@ public final class AbyssGame {
 
     private static double swingMult(PlayerState s, AbyssData d, long now) {
         SkillSet k = s.skills;
-        double m = 1 + (k.has(M02) ? 0.10 : 0) + (feverOn(d, now) && k.has(F06) ? 0.25 : 0) + 0.05 * team.others(C06, s);
+        double m = 1 + (k.has(M02) ? 0.10 : 0) + 0.03 * k.rank(M18) + (feverOn(d, now) && k.has(F06) ? 0.25 : 0) + (now < s.toolSpeedUntil ? 0.2 : 0)
+                + 0.05 * team.others(C06, s);
         return k.has(D11) ? m * 0.3 : m;
     }
 
-    private static double milestone(PlayerState s) {
-        return s.skills.has(E07) ? 2.4 : 2;
+    static double milestone(PlayerState s) {
+        return s.skills.milestone();
     }
 
     private static double costMult(PlayerState s, Upgrade u) {
-        double m = s.skills.has(E03) ? 0.92 : 1;
-        if (u == Upgrade.DRILL && s.skills.has(A03)) m *= 0.88;
-        return m;
+        return s.skills.costMult(u == Upgrade.DRILL);
+    }
+
+    /** The combo still counts (you hit something in the last 2 s). */
+    static int liveCombo(PlayerState s, long now) {
+        return now - s.lastHitTick <= 40 ? s.combo : 0;
     }
 
     public static int maxLevel(PlayerState s, AbyssData d, Upgrade u) {
@@ -182,12 +204,16 @@ public final class AbyssGame {
     }
 
     /** Multiplier on the G you earn (everything except the block's own value). */
-    private static double gMult(PlayerState s, AbyssData d, long now, boolean drill, boolean range) {
+    static double gMult(PlayerState s, AbyssData d, long now, boolean drill, boolean range) {
         SkillSet k = s.skills;
         double add = 1;
+        boolean fever = feverOn(d, now);
         if (k.has(E01)) add += 0.25;
+        add += 0.06 * k.rank(E13) + 0.02 * team.othersRank(C16, s);
         if (k.has(E05)) add += 0.08 * (d.depth / 10);
-        if (team.has(F07) && !feverOn(d, now) && d.feverFill >= 0.8 * Balance.feverNeed(team.n)) add += 0.25;
+        if (team.has(F07) && !fever && d.feverFill >= 0.8 * Balance.feverNeed(team.n)) add += 0.25;
+        if (fever) add += (k.has(E19) ? 0.4 : 0) + 0.08 * k.rank(F16);
+        if (k.has(M20) && liveCombo(s, now) >= 50) add += 0.3;
         if (team.has(C09)) add += 0.10;
         int mine = s.totalLevels();
         for (int lv : team.catchUpLevels) if (lv > mine) add += 0.25;
@@ -198,8 +224,12 @@ public final class AbyssGame {
         if (preIgnition(s, d, now)) m *= 3;
         if (k.has(C11)) m *= 0.4;
         if (k.has(E12)) m *= Math.pow(1.15, s.totalLevels() / 100);
+        if (k.has(M21)) m *= 1 + 0.1 * Math.min(5, liveCombo(s, now) / 100);
+        m *= ToolSkills.gBonus(s);
         if (drill && k.has(A06)) m *= 1.3;
+        if (drill) m *= 1 + 0.06 * k.rank(A15);
         if (range && k.has(D09)) m *= 1.15;
+        if (range) m *= (1 + 0.05 * k.rank(D18)) * (k.has(D21) ? 1 + 0.08 * team.n : 1);
         // relics
         if (s.has(Relic.W06) && d.depth >= 100) m *= 1.5;
         if (s.has(Relic.S03) && team.n >= 2 && mine <= team.minLevels) m *= 2;
@@ -230,6 +260,7 @@ public final class AbyssGame {
             for (ServerPlayer p : server.getPlayerList().getPlayers()) updatePickLook(p, d.player(p.getUUID()), d);
         }
         Lobby.tick(lvl, d, now);
+        ToolSkills.tick(lvl, d, now);
         boolean fever = feverOn(d, now);
         if (wasFever && !fever) onFeverEnd(lvl, d, now);
         wasFever = fever;
@@ -244,7 +275,8 @@ public final class AbyssGame {
             PlayerState s = d.player(p.getUUID());
             p.fallDistance = 0;
             if (p.getY() < floorY - Balance.LOOKAHEAD - 4 && !p.isSpectator()) toFloor(p, d);
-            moveSpeed(p, s.skills.has(D02));
+            moveSpeed(p, (s.skills.has(D02) ? 0.2 : 0) + 0.04 * s.skills.rank(D16));
+            if (now % 20 == 0) ToolSkills.rechargeTnt(p, s, now, fever);
             if (now % 4 == 0 && s.level(Upgrade.DRILL) > 0) drill(lvl, d, p, s, now);
             weakPoint(p, s, d, now);
             if (fever && now % 20 == 0 && s.skills.has(F12)) earn(p, s, s.rate, false, now);
@@ -278,15 +310,28 @@ public final class AbyssGame {
             if (tier == 0) st.removeTagKey("CustomModelData");
             else st.getOrCreateTag().putInt("CustomModelData", tier);
         }
+        for (Tool t : Tool.values()) {
+            int tt = Tool.lookTier(s.toolPower[t.ordinal()], d.prestiges);
+            for (int i = 0; i < inv.getContainerSize(); i++) {
+                ItemStack st = inv.getItem(i);
+                if (st.getItem() != DrillContent.TOOLS[t.ordinal()].get()) continue;
+                int now = st.hasTag() ? st.getTag().getInt("CustomModelData") : 0;
+                if (now == tt) continue;
+                if (tt == 0) st.removeTagKey("CustomModelData");
+                else st.getOrCreateTag().putInt("CustomModelData", tt);
+            }
+        }
     }
 
-    private static void moveSpeed(ServerPlayer p, boolean on) {
+    /** D02 / D16: faster in the pit (0: off). */
+    private static void moveSpeed(ServerPlayer p, double amount) {
         AttributeInstance a = p.getAttribute(Attributes.MOVEMENT_SPEED);
         if (a == null) return;
-        boolean has = a.getModifier(SPEED_ID) != null;
-        if (on && !has) a.addTransientModifier(new AttributeModifier(SPEED_ID, "drillionaire light step", 0.2,
+        AttributeModifier cur = a.getModifier(SPEED_ID);
+        if (cur != null && Math.abs(cur.getAmount() - amount) < 1e-6) return;
+        if (cur != null) a.removeModifier(SPEED_ID);
+        if (amount > 0) a.addTransientModifier(new AttributeModifier(SPEED_ID, "drillionaire light step", amount,
                 AttributeModifier.Operation.MULTIPLY_TOTAL));
-        else if (!on && has) a.removeModifier(SPEED_ID);
     }
 
     static void toFloor(ServerPlayer p, AbyssData d) {
@@ -299,14 +344,14 @@ public final class AbyssGame {
 
     // ------------------------------------------------------------ fever
 
-    private static void addFever(ServerLevel lvl, AbyssData d, double amount, long now) {
+    static void addFever(ServerLevel lvl, AbyssData d, double amount, long now) {
         if (feverOn(d, now) || amount <= 0) return;
         d.feverFill += amount;
         if (d.feverFill >= Balance.feverNeed(Math.max(1, team.n))) startFever(lvl, d, now);
     }
 
     private static void startFever(ServerLevel lvl, AbyssData d, long now) {
-        int ticks = Balance.FEVER_TICKS + (team.has(F02) ? 40 : 0) + (team.has(F11) ? 100 : 0);
+        int ticks = Balance.FEVER_TICKS + (team.has(F02) ? 40 : 0) + (team.has(F11) ? 100 : 0) + 8 * team.top(F14);
         d.feverFill = 0;
         d.feverUntil = now + ticks;
         d.feverExtended = 0;
@@ -321,6 +366,7 @@ public final class AbyssGame {
             PlayerState s = d.player(p.getUUID());
             if (s.skills.has(F11)) s.feverPenaltyUntil = now + 300;
         }
+        d.feverFill = Math.max(d.feverFill, 0.04 * team.top(F17) * Balance.feverNeed(Math.max(1, team.n)));   // F17 embers
         if (team.has(F09) && lvl.random.nextDouble() < 0.15) {
             d.feverFill = 0.4 * Balance.feverNeed(Math.max(1, team.n));
             bannerToPit(lvl, new BannerPacket(BannerPacket.ENCORE, BigNum.ZERO, "", 0));
@@ -328,7 +374,7 @@ public final class AbyssGame {
     }
 
     /** F05 / C12: a bit more fever (capped per fever). */
-    private static void extendFever(AbyssData d, int ticks, int cap) {
+    static void extendFever(AbyssData d, int ticks, int cap) {
         if (d.feverExtended >= cap) return;
         int add = (int) Math.min(ticks, cap - d.feverExtended);
         d.feverUntil += add;
@@ -388,7 +434,7 @@ public final class AbyssGame {
         if (k.has(M11)) window = 8;
         if (voidZone && !k.has(D10)) window = Math.min(window, Balance.VOIDZONE_COMBO_TICKS);
         if (now - s.lastHitTick <= window) s.combo++;
-        else s.combo = (k.has(M07) ? s.combo / 2 : 0) + 1;
+        else s.combo = Math.max(k.has(M07) ? s.combo / 2 : 0, k.has(C20) ? Math.min(s.combo, 10 * team.n) : 0) + 1;
         s.lastHitTick = now;
         s.lastHitPos = new BlockPos(pos.getX(), l.y, pos.getZ());
         if (s.combo >= 150) achieve(sp, s, d, Achievement.COMBO_150);
@@ -397,8 +443,9 @@ public final class AbyssGame {
         BigNum dmg = Balance.power(s.level(Upgrade.POWER), milestone(s)).mul(swingMultiplier(s, d, now, fever));
         double cc = Balance.critChance(s.level(Upgrade.CRIT)) + (k.has(M05) ? 0.04 : 0) + 0.02 * team.others(C06, s)
                 + (now < s.critBoostUntil ? 0.2 : 0) + (fever && k.has(F12) ? 0.2 : 0)
-                + (voidZone ? Balance.VOIDZONE_CRIT + (k.has(D10) ? 0.1 : 0) : 0);
-        double sc = k.has(M08) ? 0.015 : Balance.SUPER_CRIT_CHANCE;
+                + (voidZone ? Balance.VOIDZONE_CRIT + (k.has(D10) ? 0.1 : 0) : 0)
+                + 0.01 * k.rank(M14) + (fever ? 0.02 * k.rank(F18) : 0) + (now < s.toolCritUntil ? 0.15 : 0) + (k.has(C19) ? Math.min(0.05, 0.01 * (team.n - 1)) : 0);
+        double sc = (k.has(M08) ? 0.015 : Balance.SUPER_CRIT_CHANCE) + 0.001 * k.rank(M17);
         if (now < s.handOfGodUntil) {
             cc *= 2;
             sc *= 2;
@@ -422,7 +469,7 @@ public final class AbyssGame {
                 kind = EffectBatchPacket.SUPER;
                 crit = true;
             } else if (r < sc + cc) {
-                dmg = dmg.mul(k.has(M05) ? 6 : Balance.CRIT_MULT);
+                dmg = dmg.mul((k.has(M05) ? 6 : Balance.CRIT_MULT) + 0.3 * k.rank(M16));
                 kind = EffectBatchPacket.CRIT;
                 crit = true;
             }
@@ -436,7 +483,8 @@ public final class AbyssGame {
             kind = EffectBatchPacket.TRIPLE;
         }
         // fever gauge
-        double gain = (1 + (k.has(F01) ? 0.2 : 0) + (k.has(C05) ? 0.35 : 0)) * (k.has(C11) ? 3 : 1)
+        double gain = (1 + (k.has(F01) ? 0.2 : 0) + (k.has(C05) ? 0.35 : 0) + 0.06 * k.rank(F13)
+                + 0.03 * k.rank(C18) * (team.n - 1)) * (k.has(C11) ? 3 : 1)
                 * (now < s.feverPenaltyUntil ? 0.25 : 1) * (sector == Balance.S_HARD ? Balance.HARD_FEVER : 1)
                 * (crit && k.has(F04) ? 2 : 1);
         addFever(lvl, d, gain, now);
@@ -459,12 +507,15 @@ public final class AbyssGame {
     }
 
     /** Everything that multiplies a swing (not the crit / weak point). */
-    private static double swingMultiplier(PlayerState s, AbyssData d, long now, boolean fever) {
+    static double swingMultiplier(PlayerState s, AbyssData d, long now, boolean fever) {
         SkillSet k = s.skills;
         double add = 1 + (k.has(M01) ? 0.25 : 0) + (k.has(M06) ? Math.min(1, 0.02 * (s.combo / 5)) : 0)
-                + (k.has(C01) ? Math.min(0.8, 0.1 * (team.n - 1)) : 0);
+                + (k.has(C01) ? Math.min(0.8, 0.1 * (team.n - 1)) : 0)
+                + 0.06 * k.rank(M13) + Math.min(0.6, 0.03 * k.rank(C13) * (team.n - 1)) + 0.02 * team.othersRank(C15, s)
+                + (team.has(C21) ? 0.1 : 0) + (now < d.rallyUntil ? 0.3 : 0)
+                + (k.has(T21) ? 0.05 * Math.min(10, s.toolStacks) : 0);
         double perHit = k.has(M11) ? 0.06 : 0.02;
-        int cap = (Balance.comboCap(s.level(Upgrade.COMBO)) + (k.has(M09) ? 50 : 0)) * (k.has(M11) ? 2 : 1);
+        int cap = (Balance.comboCap(s.level(Upgrade.COMBO)) + (k.has(M09) ? 50 : 0) + 10 * k.rank(M15)) * (k.has(M11) ? 2 : 1);
         double m = add * (1 + perHit * Math.min(s.combo, cap)) * relic(s, d);
         if (fever) m *= feverMultFor(s, d);
         if (preIgnition(s, d, now)) m *= 3;
@@ -533,7 +584,7 @@ public final class AbyssGame {
     }
 
     /** Damages one cell; true if it broke. */
-    private static boolean hitCell(ServerLevel lvl, AbyssData d, ServerPlayer owner, PlayerState s, Layer l, int i, BigNum dmg,
+    static boolean hitCell(ServerLevel lvl, AbyssData d, ServerPlayer owner, PlayerState s, Layer l, int i, BigNum dmg,
                                    byte kind, boolean isCenter, boolean drill, boolean range, long now) {
         byte c = l.cell[i];
         if (c == Layer.AIR) return false;
@@ -542,9 +593,13 @@ public final class AbyssGame {
         int sector = l.sector(x, z);
         double m = 1;
         if (range && k.has(D03)) m *= 1.25;
+        if (range) m *= 1 + 0.06 * k.rank(D14);
         if ((sector == Balance.S_HARD || c == Layer.ANCHOR || c == Layer.CORE) && k.has(M04)) m *= 1.4;
         if (c == Layer.ANCHOR && k.has(D04)) m *= 1.6;
+        if (c == Layer.ANCHOR) m *= 1 + 0.1 * k.rank(D15);
         if ((c == Layer.ANCHOR || c == Layer.CORE) && drill && k.has(A08)) m *= 2.5;
+        if ((c == Layer.ANCHOR || c == Layer.CORE) && drill) m *= 1 + 0.15 * k.rank(A16);
+        if (c == Layer.ANCHOR || c == Layer.CORE) m *= ToolSkills.anchorBonus(s);
         if (!drill) {
             int si = l.sectorIndex(x, z);
             if (k.has(C08) && l.sectorHitBy[si] != null && !l.sectorHitBy[si].equals(s.id) && now - l.sectorHitTick[si] <= 40) m *= 1.4;
@@ -589,16 +644,24 @@ public final class AbyssGame {
         double sectorValue = sector == Balance.S_RICH ? (k.has(E08) ? 4.5 : 3) : Balance.SECTOR_VALUE[sector];
         BigNum base = Balance.value(l.index, crowd).mul(Balance.valueMult(s.level(Upgrade.VALUE), milestone(s)))
                 .mul(relic(s, d) * gMult(s, d, now, drill, range) * (fever ? feverMultFor(s, d) : 1) * sectorValue);
-        double vein = (k.has(J10) ? 1.35 : 1) * (l.event == Layer.EV_NEON ? Balance.NEON_VALUE : 1);
+        if (k.has(M19) && (kind == EffectBatchPacket.CRIT || kind == EffectBatchPacket.SUPER || kind == EffectBatchPacket.WEAK)) {
+            base = base.mul(1.5);
+        }
+        double vein = (k.has(J10) ? 1.35 : 1) * (l.event == Layer.EV_NEON ? Balance.NEON_VALUE : 1) * (1 + 0.04 * k.rank(J16))
+                * (fever && k.has(F19) ? 1.3 : 1) * (drill && k.has(J19) ? 1.5 : 1) * ToolSkills.veinBonus(s);
+        double goldMult = (k.has(J03) ? 45 : Balance.GOLD_MULT) + 3 * k.rank(J14);
+        double replay = (k.has(J09) ? 0.05 : 0) + 0.01 * k.rank(J18);
+        double hotJackpot = fever && k.has(F21) ? 2 : 1;
         switch (c) {
             case Layer.METEOR -> {
-                pay(owner, s, base.mul(Balance.METEOR_VALUE), false, pos, EffectBatchPacket.GOLD, false, now);
+                pay(owner, s, base.mul(Balance.METEOR_VALUE), false, pos, EffectBatchPacket.GOLD, 0, now);
                 if (fever) extendFever(d, 40, 120);
                 else addFever(lvl, d, Balance.METEOR_FEVER * Balance.feverNeed(Math.max(1, team.n)), now);
             }
             case Layer.GOLD -> {
-                BigNum v = base.mul((k.has(J03) ? 45 : Balance.GOLD_MULT) * (k.has(J11) ? 0.2 : 1) * vein);
-                pay(owner, s, v, false, pos, EffectBatchPacket.GOLD, k.has(J09), now);
+                BigNum v = base.mul(goldMult * (k.has(J11) ? 0.2 : 1) * vein);
+                pay(owner, s, v, false, pos, EffectBatchPacket.GOLD, replay, now);
+                if (k.has(F20)) addFever(lvl, d, 0.02 * Balance.feverNeed(Math.max(1, team.n)), now);
                 s.golds++;
                 if (s.golds >= 50) achieve(owner, s, d, Achievement.GOLD_50);
                 if (k.has(C07)) d.teamGUntil = now + 100;
@@ -612,8 +675,8 @@ public final class AbyssGame {
             }
             case Layer.DIAMOND -> {
                 BigNum v = base.mul(Balance.DIAMOND_MIN_MULT).max(s.rate.mul(k.has(J06) ? 45 : Balance.DIAMOND_SECONDS))
-                        .mul((k.has(J11) ? 3 : 1) * vein);
-                pay(owner, s, v, true, pos, EffectBatchPacket.DIAMOND, k.has(J09), now);
+                        .mul((k.has(J11) ? 3 : 1) * vein * (1 + 0.08 * k.rank(J15)) * hotJackpot);
+                pay(owner, s, v, true, pos, EffectBatchPacket.DIAMOND, replay, now);
                 jackpot(lvl, d, owner, s, v, BannerPacket.DIAMOND);
                 d.diamonds++;
                 if (fever) achieve(owner, s, d, Achievement.FEVER_DIAMOND);
@@ -622,8 +685,8 @@ public final class AbyssGame {
             }
             case Layer.VOID -> {
                 BigNum v = base.mul(Balance.VOID_MIN_MULT).max(s.rate.mul(k.has(J12) ? 3600 : Balance.VOID_SECONDS))
-                        .mul((k.has(J11) ? 5 : 1) * vein);
-                pay(owner, s, v, true, pos, EffectBatchPacket.VOID, k.has(J09), now);
+                        .mul((k.has(J11) ? 5 : 1) * vein * hotJackpot);
+                pay(owner, s, v, true, pos, EffectBatchPacket.VOID, replay, now);
                 jackpot(lvl, d, owner, s, v, BannerPacket.VOID);
                 d.voids++;
                 achieve(owner, s, d, Achievement.VOID);
@@ -633,7 +696,8 @@ public final class AbyssGame {
                 resound(lvl, d, now);
             }
             case Layer.ANCHOR -> {
-                pay(owner, s, base.mul(Balance.ANCHOR_VALUE * (k.has(E11) ? 0.2 : 1)), false, pos, EffectBatchPacket.ANCHOR, false, now);
+                pay(owner, s, base.mul(Balance.ANCHOR_VALUE * (k.has(E11) ? 0.2 : 1)), false, pos, EffectBatchPacket.ANCHOR, 0, now);
+                if (k.has(D20)) d.rallyUntil = now + 100;
                 l.anchorsLeft--;
                 if (l.firstAnchorBreak < 0) l.firstAnchorBreak = now;
                 s.anchorsBroken++;
@@ -645,15 +709,16 @@ public final class AbyssGame {
                 if (k.has(D12) && !inShockwave) shockwave(lvl, d, owner, s, l, now);
             }
             case Layer.CORE -> {
-                pay(owner, s, base.mul(Balance.CORE_HP * (k.has(E11) ? 0.2 : 1)), false, pos, EffectBatchPacket.CORE, false, now);
+                pay(owner, s, base.mul(Balance.CORE_HP * (k.has(E11) ? 0.2 : 1)), false, pos, EffectBatchPacket.CORE, 0, now);
                 l.coreLeft--;
                 if (l.coreLeft <= 0) coreDown(lvl, d, l, pos, now);
             }
             default -> {
                 double m = (k.has(E11) ? 0.2 : 1) * (k.has(J11) ? 0.2 : 1);
-                boolean lucky = kind == EffectBatchPacket.SUPER && k.has(J07) && lvl.random.nextDouble() < 0.01;
-                if (lucky) m *= k.has(J03) ? 45 : Balance.GOLD_MULT;
-                pay(owner, s, m == 1 ? base : base.mul(m), false, pos, lucky ? EffectBatchPacket.GOLD : kind, false, now);
+                boolean lucky = kind == EffectBatchPacket.SUPER && k.has(J07) && lvl.random.nextDouble() < 0.01
+                        || drill && k.has(J21) && lvl.random.nextDouble() < 0.005;
+                if (lucky) m *= goldMult;
+                pay(owner, s, m == 1 ? base : base.mul(m), false, pos, lucky ? EffectBatchPacket.GOLD : kind, 0, now);
             }
         }
         if (sector == Balance.S_RESONANT) {
@@ -661,8 +726,8 @@ public final class AbyssGame {
         }
     }
 
-    /** Pays G (J09: 5% to pay twice) and shows the number. */
-    private static void pay(ServerPlayer owner, PlayerState s, BigNum v, boolean jackpot, BlockPos pos, byte kind, boolean replay,
+    /** Pays G (replay: the chance to pay twice, J09 / J18) and shows the number. */
+    private static void pay(ServerPlayer owner, PlayerState s, BigNum v, boolean jackpot, BlockPos pos, byte kind, double replay,
                             long now) {
         earn(owner, s, v, jackpot, now);
         AbyssData rd = data(owner.server);
@@ -671,13 +736,14 @@ public final class AbyssGame {
             rd.bestHitBy = s.name;
         }
         effect(pos, v, kind, owner);
-        if (replay && owner.getRandom().nextDouble() < 0.05) {
+        if (replay > 0 && owner.getRandom().nextDouble() < replay) {
             earn(owner, s, v, jackpot, now);
             effect(pos.above(), v, kind, owner);
         }
     }
 
-    private static void earn(ServerPlayer p, PlayerState s, BigNum v, boolean jackpot, long now) {
+    static void earn(ServerPlayer p, PlayerState s, BigNum v, boolean jackpot, long now) {
+        ToolSkills.onEarn(s, v);
         s.g = s.g.add(v);
         if (!jackpot) s.earnedThisSecond = s.earnedThisSecond.add(v);
         AbyssData rd = data(p.server);
@@ -690,6 +756,7 @@ public final class AbyssGame {
             s.lastUnit = unit;
             if (s.skills.has(E10)) s.unitBoostUntil = now + 200;
             AbyssData d = data(p.server);
+            if (s.skills.has(E21) && feverOn(d, now)) extendFever(d, 40, 120);
             if (unit >= 4) achieve(p, s, d, Achievement.UNIT_T);
             // X04: a new unit gives everyone 3 s of fever (at most every 20 s)
             if (s.has(Relic.X04) && !feverOn(d, now) && now >= d.x04Until) {
@@ -744,7 +811,7 @@ public final class AbyssGame {
             BigNum base = Balance.value(l.index, crowd).mul(Balance.valueMult(s.level(Upgrade.VALUE), milestone(s)))
                     .mul(relic(s, d) * gMult(s, d, now, false, false));
             BigNum v = base.mul(Balance.DIAMOND_MIN_MULT).max(s.rate.mul(Balance.DIAMOND_SECONDS))
-                    .mul((k.has(E06) ? 2.5 : 1) * (k.has(E11) ? 5 : 1));
+                    .mul((k.has(E06) ? 2.5 : 1) * (k.has(E11) ? 5 : 1) * (1 + 0.15 * k.rank(E16)));
             earn(p, s, v, true, now);
             s.spBonus += k.has(E06) ? 2 : 1;
             if (feverOn(d, now) && k.has(F05)) extendFever(d, 30, 120);
@@ -767,14 +834,16 @@ public final class AbyssGame {
     }
 
     /** Chain breaks: each broken block may take a neighbour with it (no HP check), several steps deep. */
-    private static void chain(ServerLevel lvl, AbyssData d, ServerPlayer owner, PlayerState s, List<long[]> broken, boolean drill,
+    static void chain(ServerLevel lvl, AbyssData d, ServerPlayer owner, PlayerState s, List<long[]> broken, boolean drill,
                               long now) {
         if (broken.isEmpty()) return;
         SkillSet k = s.skills;
-        double c = Balance.chainChance(s.level(Upgrade.CHAIN)) + (k.has(D01) ? 0.05 : 0);
+        double c = Balance.chainChance(s.level(Upgrade.CHAIN)) + (k.has(D01) ? 0.05 : 0) + 0.01 * k.rank(D13)
+                + (k.has(D19) && team.n > 1 ? 0.05 : 0);
         if (k.has(D11)) c = 1;
         if (now < s.handOfGodUntil) c *= 2;
-        if (drill) c *= k.has(A05) ? 0.5 : 0;
+        if (drill) c = (k.has(A05) ? c * 0.5 : 0) + 0.04 * k.rank(A18);
+        else c += ToolSkills.chainBonus(s);
         if (c <= 0) return;
         int depth = k.has(D06) ? 5 : Balance.CHAIN_MAX;
         int budget = 2000;
@@ -798,10 +867,11 @@ public final class AbyssGame {
         Layer f = d.floor();
         if (f == null || f.alive <= 0) return;
         SkillSet k = s.skills;
-        int targets = 1 + (k.has(A02) ? 1 : 0) + (k.has(A09) ? 2 : 0);
+        int targets = 1 + (k.has(A02) ? 1 : 0) + (k.has(A09) ? 2 : 0) + (k.has(A19) ? 1 : 0);
         if (s.drillTargets.length != targets) s.drillTargets = new BlockPos[targets];
         boolean fever = feverOn(d, now);
-        double m = (1 + (k.has(A01) ? 0.4 : 0) + (k.has(A07) && now - s.lastHitTick <= 20 ? 0.4 : 0)) * (k.has(A11) ? 6 : 1)
+        double m = (1 + (k.has(A01) ? 0.4 : 0) + (k.has(A07) && now - s.lastHitTick <= 20 ? 0.4 : 0) + 0.1 * k.rank(A13)
+                + (k.has(A20) ? 0.1 * s.level(Upgrade.RANGE) : 0)) * (k.has(A11) ? 6 : 1) * (now < s.drillBoostUntil ? 3 : 1)
                 * Math.pow(1.3, k.has(A12) ? team.n - 1 : 0) * relic(s, d) * (fever ? feverMultFor(s, d) : 1)
                 * (preIgnition(s, d, now) ? 3 : 1) * 4 / 20.0;
         BigNum dmg = Balance.drillBase(s.level(Upgrade.DRILL)).mul(Balance.power(s.level(Upgrade.POWER), milestone(s))).mul(m);
@@ -817,7 +887,8 @@ public final class AbyssGame {
             s.drillTargets[t] = new BlockPos(f.x(i), f.y, f.z(i));
             BigNum hit = dmg;
             byte kind = EffectBatchPacket.DRILL;
-            if (k.has(A11) && lvl.random.nextDouble() < Balance.critChance(s.level(Upgrade.CRIT))) {
+            double drillCrit = (k.has(A11) ? Balance.critChance(s.level(Upgrade.CRIT)) : 0) + (k.has(J20) ? 0.03 : 0);
+            if (drillCrit > 0 && lvl.random.nextDouble() < drillCrit) {
                 hit = hit.mul(Balance.CRIT_MULT);
                 kind = EffectBatchPacket.CRIT;
             }
@@ -827,6 +898,7 @@ public final class AbyssGame {
             }
             s.drillHits++;
             if (k.has(A10) && s.drillHits % 10 == 0) addFever(lvl, d, 1, now);
+            if (k.has(A17)) addFever(lvl, d, 0.03 * k.rank(A17), now);
         }
         chain(lvl, d, p, s, broken, true, now);
     }
@@ -872,10 +944,10 @@ public final class AbyssGame {
     // ------------------------------------------------------------ layer break
 
     private static double breakThreshold(Layer l) {
-        return Balance.breakRatio(l.radius) - (team.has(D12) ? 0.15 : 0);
+        return Balance.breakRatio(l.radius) - (team.has(D12) ? 0.15 : 0) - 0.01 * team.top(D17);
     }
 
-    private static void checkLayerBreak(ServerLevel lvl, AbyssData d) {
+    static void checkLayerBreak(ServerLevel lvl, AbyssData d) {
         Layer l = d.floor();
         if (l == null || l.hasCore()) return;
         long now = lvl.getGameTime();
@@ -892,7 +964,8 @@ public final class AbyssGame {
         // sync collapse: all anchors broken within a few seconds
         double sync = 1;
         if (l.anchorsTotal > 0 && l.anchorsLeft <= 0 && l.firstAnchorBreak >= 0
-                && now - l.firstAnchorBreak <= (team.has(C04) ? 180 : Balance.SYNC_TICKS) + (team.has(Relic.W04) ? 60 : 0)) {
+                && now - l.firstAnchorBreak <= (team.has(C04) ? 180 : Balance.SYNC_TICKS) + (team.has(Relic.W04) ? 60 : 0)
+                + 10 * team.top(C17)) {
             sync = Balance.SYNC_MULT * (team.has(C04) ? 1.5 : 1);
             bannerToPit(lvl, new BannerPacket(BannerPacket.SYNC, BigNum.ZERO, "", 0));
             addFever(lvl, d, 0.3 * Balance.feverNeed(Math.max(1, team.n)), now);
@@ -917,7 +990,8 @@ public final class AbyssGame {
             PlayerState s = d.player(p.getUUID());
             SkillSet k = s.skills;
             double share = 0.2 / n + (totalContrib == 0 ? 0.8 / n : 0.8 * l.contrib.getOrDefault(s.id, 0) / totalContrib);
-            double bonus = (k.has(E02) ? 1.5 : Balance.LAYER_BREAK_BONUS) * (k.has(E09) ? 1.6 : 1) * (k.has(E11) ? 12 : 1);
+            double bonus = (k.has(E02) ? 1.5 : Balance.LAYER_BREAK_BONUS) * (k.has(E09) ? 1.6 : 1) * (k.has(E11) ? 12 : 1)
+                    * (1 + 0.08 * k.rank(E15));
             BigNum v = Balance.value(l.index, crowd).mul(Balance.valueMult(s.level(Upgrade.VALUE), milestone(s)))
                     .mul(relic(s, d) * gMult(s, d, now, false, false) * (fever ? feverMultFor(s, d) : 1)
                             * rest * bonus * sync * share);
@@ -931,6 +1005,7 @@ public final class AbyssGame {
             }
             if (k.has(M10)) s.critBoostUntil = now + 60;
             if (k.has(E04)) s.gBoostUntil = now + 100;
+            if (k.has(A21)) s.drillBoostUntil = now + 100;
             Network.sendToPlayer(p, new BannerPacket(BannerPacket.LAYER_BREAK, v, mvpName, (l.index + 1) * 1000 + mvpPct));
         }
         // S01: offline players with the Shared Vault get 5% of an average share
@@ -947,6 +1022,7 @@ public final class AbyssGame {
         fxToPit(lvl, new FxPacket(FxPacket.LAYER_BREAK, new BlockPos(origin.getX(), l.y, origin.getZ()), l.radius, 20));
         d.layers.remove(l.index);
         advance(lvl, d, l.index + 1, now);
+        if (team.has(E20)) addFever(lvl, d, 0.08 * team.count[E20.ordinal()] * Balance.feverNeed(Math.max(1, team.n)), now);
         for (ServerPlayer p : List.copyOf(pit)) {
             if (d.player(p.getUUID()).skills.has(D05)) landingBlast(lvl, d, p, d.player(p.getUUID()), p.getBlockX(), p.getBlockZ(), now);
         }
@@ -1097,14 +1173,14 @@ public final class AbyssGame {
 
     // ------------------------------------------------------------ jackpots / achievements
 
-    private static void jackpot(ServerLevel lvl, AbyssData d, ServerPlayer finder, PlayerState fs, BigNum v, int type) {
+    static void jackpot(ServerLevel lvl, AbyssData d, ServerPlayer finder, PlayerState fs, BigNum v, int type) {
         String name = finder.getGameProfile().getName();
         bannerToPit(lvl, new BannerPacket(type, v, name, 0));
-        double give = fs.skills.has(C11) ? 0.25 : fs.skills.has(C02) ? 0.16 : Balance.SHARE;
+        double give = (fs.skills.has(C11) ? 0.25 : fs.skills.has(C02) ? 0.16 : Balance.SHARE) + 0.01 * fs.skills.rank(J17);
         for (ServerPlayer p : lvl.players()) {
             if (p == finder) continue;
             PlayerState o = d.player(p.getUUID());
-            BigNum share = v.mul(give * (o.skills.has(C03) ? 1.25 : 1));
+            BigNum share = v.mul(give * (o.skills.has(C03) ? 1.25 : 1) * (1 + 0.08 * o.skills.rank(C14)));
             o.g = o.g.add(share);
             Network.sendToPlayer(p, new BannerPacket(BannerPacket.SHARE, share, name, 0));
         }
@@ -1120,7 +1196,7 @@ public final class AbyssGame {
 
     // ------------------------------------------------------------ effects / sync
 
-    private static void effect(BlockPos pos, BigNum amount, byte kind, ServerPlayer owner) {
+    static void effect(BlockPos pos, BigNum amount, byte kind, ServerPlayer owner) {
         EFFECTS.add(new Effect(pos.asLong(), amount, kind, owner.getId()));
     }
 
@@ -1168,7 +1244,7 @@ public final class AbyssGame {
     }
 
     public static void sendLevels(ServerPlayer p, PlayerState s) {
-        Network.sendToPlayer(p, new PlayerSyncPacket(s.levels.clone()));
+        Network.sendToPlayer(p, new PlayerSyncPacket(s.levels.clone(), s.tools, s.toolPower.clone(), s.toolTree.clone(), s.tntCharges));
     }
 
     public static void sendSkills(ServerPlayer p, PlayerState s, AbyssData d) {
@@ -1176,11 +1252,11 @@ public final class AbyssGame {
                 s.relics, s.rpAvailable(d.rpTotal), s.respecUsed));
     }
 
-    private static void bannerToPit(ServerLevel lvl, BannerPacket b) {
+    static void bannerToPit(ServerLevel lvl, BannerPacket b) {
         for (ServerPlayer p : lvl.players()) Network.sendToPlayer(p, b);
     }
 
-    private static void fxToPit(ServerLevel lvl, FxPacket f) {
+    static void fxToPit(ServerLevel lvl, FxPacket f) {
         for (ServerPlayer p : lvl.players()) Network.sendToPlayer(p, f);
     }
 
@@ -1254,6 +1330,8 @@ public final class AbyssGame {
             if (!s.has(Relic.X05) || s.respecUsed) return;
             s.skills.clear();
             s.respecUsed = true;
+        } else if (action >= SkillPacket.BUY_TOOL && action <= SkillPacket.TOOL_NODE) {            Tool t = Tool.byId(action == SkillPacket.TOOL_NODE ? skillId / 16 : skillId);
+            if (t != null) ToolSkills.shop(sp, d, s, action, t, skillId % 16);
         } else if (action == SkillPacket.BUY_SP) {
             BigNum c = Balance.skillPointCost(s.spBought);
             if (!s.g.gte(c)) return;
@@ -1324,6 +1402,7 @@ public final class AbyssGame {
 
     /** The collapse: relics for everyone, the run starts over at the top (33x33 again). */
     public static void executeCollapse(ServerLevel lvl, AbyssData d) {
+        ToolSkills.clear();
         int gain = Balance.relicsFor(d.maxDepthRun);
         int rp = Balance.rpFor(d.maxDepthRun);
         Pit.clearAll(lvl, d);
@@ -1421,7 +1500,7 @@ public final class AbyssGame {
                 s.rz = spawn.getZ() + 0.5;
                 s.ry = back.getHeight(Heightmap.Types.MOTION_BLOCKING, spawn.getX(), spawn.getZ());
             }
-            moveSpeed(sp, false);
+            moveSpeed(sp, 0);
             sp.teleportTo(back, s.rx, s.ry, s.rz, sp.getYRot(), sp.getXRot());
             back.playSound(null, sp.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1f, 0.8f);
         } else {
@@ -1470,7 +1549,7 @@ public final class AbyssGame {
         s.lastSeenMs = System.currentTimeMillis();
         d.voteYes.remove(sp.getUUID());
         d.voteNo.remove(sp.getUUID());
-        moveSpeed(sp, false);
+        moveSpeed(sp, 0);
         BigNum dps = Balance.drillDps(s.level(Upgrade.DRILL), s.level(Upgrade.POWER)).mul(relic(s, d));
         if (dps.isZero()) {
             s.offlineRate = BigNum.ZERO;
@@ -1478,6 +1557,6 @@ public final class AbyssGame {
         }
         double blocksPerSecond = Math.min(5, dps.div(Balance.hp(d.depth, 1)).toDouble());
         BigNum perBlock = Balance.value(d.depth, 1).mul(Balance.valueMult(s.level(Upgrade.VALUE))).mul(relic(s, d));
-        s.offlineRate = perBlock.mul(blocksPerSecond * (s.has(Relic.S06) ? 1 : Balance.OFFLINE_FRACTION));
+        s.offlineRate = perBlock.mul(blocksPerSecond * (s.has(Relic.S06) ? 1 : Balance.OFFLINE_FRACTION) * (1 + 0.15 * s.skills.rank(E17)));
     }
 }

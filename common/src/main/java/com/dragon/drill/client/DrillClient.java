@@ -60,6 +60,7 @@ public final class DrillClient implements ClientSink {
         Pops.tick();
         Banners.tick();
         Fx.tick();
+        ToolFx.tick();
         for (Iterator<Later> it = LATER.iterator(); it.hasNext(); ) {
             Later l = it.next();
             if (ticks >= l.at) {
@@ -116,6 +117,7 @@ public final class DrillClient implements ClientSink {
         Pops.clear();
         Banners.clear();
         Fx.clear();
+        ToolFx.clear();
         LATER.clear();
     }
 
@@ -168,13 +170,17 @@ public final class DrillClient implements ClientSink {
     @Override
     public void onLevels(PlayerSyncPacket msg) {
         int[] old = ClientState.levels;
+        ClientState.tools = msg.tools();
+        ClientState.toolPower = msg.toolPower();
+        ClientState.toolTree = msg.toolTree();
+        ClientState.tntCharges = msg.tntCharges();
         ClientState.levels = msg.levels();
         if (ClientState.hud == null) return;
         for (Upgrade u : Upgrade.values()) {
             int i = u.ordinal();
             if (!u.hasMilestones() || i >= old.length || i >= msg.levels().length) continue;
             if (msg.levels()[i] / 25 > old[i] / 25 && msg.levels()[i] > old[i]) {
-                String x = ClientState.has(Skill.E07) && u != Upgrade.DRILL ? "×2.4!" : "×2!";
+                String x = u != Upgrade.DRILL ? "×" + java.math.BigDecimal.valueOf(Math.round(ClientState.milestone() * 100) / 100.0).stripTrailingZeros().toPlainString() + "!" : "×2!";
                 Banners.show(Component.literal(x), Component.translatable("drillionaire.banner.x2",
                         Component.translatable("drillionaire.upgrade." + u.id), msg.levels()[i] / 25 * 25), 0xFF5555, 3f, 40);
                 play(SoundEvents.PLAYER_LEVELUP, 1.5f, 0.7f);
@@ -196,6 +202,11 @@ public final class DrillClient implements ClientSink {
     @Override
     public void onFx(FxPacket msg) {
         Fx.on(msg);
+    }
+
+    @Override
+    public void onToolFx(com.dragon.drill.network.ToolFxPacket msg) {
+        ToolFx.on(msg);
     }
 
     @Override
@@ -427,6 +438,28 @@ public final class DrillClient implements ClientSink {
                     Banners.show(t("遺物の力: " + r.nameJa, "Relic: " + r.nameEn), null, r.branch.color, 2f, 45);
                     play(SoundEvents.END_PORTAL_FRAME_FILL, 0.8f, 1f);
                 }
+            }
+            case BannerPacket.TOOL_RESULT -> {
+                com.dragon.drill.game.Tool tool = com.dragon.drill.game.Tool.byId((int) (b.arg() % 100));
+                if (tool != null) {
+                    Banners.show(Component.literal("+" + b.amount().format() + " G").withStyle(s -> s.withColor(0xFFD23F)),
+                            Component.translatable("drillionaire.banner.tool_result", Component.translatable("drillionaire.tool." + tool.id + ".skill"),
+                                    b.arg() / 100), 0xFF7AD9, 2.2f, 45);
+                    play(SoundEvents.PLAYER_LEVELUP, 1.4f, 0.6f);
+                }
+            }
+            case BannerPacket.TOOL_NODE -> {
+                int idx = (int) b.arg();
+                com.dragon.drill.game.Tool tool = com.dragon.drill.game.Tool.byId(idx / com.dragon.drill.game.ToolTree.NODES);
+                if (tool != null) {
+                    var node = com.dragon.drill.game.ToolTree.node(tool, idx % com.dragon.drill.game.ToolTree.NODES);
+                    Banners.show(t("習得: " + node.nameJa(), "Learned: " + node.nameEn()), null, 0xFF7AD9, 1.8f, 35);
+                    play(node.n() == com.dragon.drill.game.ToolTree.AWAKEN ? SoundEvents.END_PORTAL_FRAME_FILL : SoundEvents.ENCHANTMENT_TABLE_USE, 1.2f, 0.8f);
+                }
+            }
+            case BannerPacket.TOOL_COMBO -> {
+                Banners.show(t("連携！", "Combo!"), Component.literal(b.name()), 0xFF7AD9, 2.6f, 40);
+                play(SoundEvents.TOTEM_USE, 1.5f, 0.6f);
             }
             case BannerPacket.SKILL -> {
                 Skill s = Skill.byId((int) b.arg());

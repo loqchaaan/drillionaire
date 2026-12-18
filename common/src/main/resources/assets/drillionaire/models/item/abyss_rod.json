@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:item/handheld_rod",
+  "textures": {
+    "layer0": "drillionaire:item/abyss_rod_0"
+  },
+  "overrides": [
+    { "predicate": { "custom_model_data": 1 }, "model": "drillionaire:item/abyss_rod_1" },
+    { "predicate": { "custom_model_data": 2 }, "model": "drillionaire:item/abyss_rod_2" },
+    { "predicate": { "custom_model_data": 3 }, "model": "drillionaire:item/abyss_rod_3" },
+    { "predicate": { "custom_model_data": 4 }, "model": "drillionaire:item/abyss_rod_4" },
+    { "predicate": { "custom_model_data": 5 }, "model": "drillionaire:item/abyss_rod_5" }
+  ]
+}
