@@ -61,6 +61,7 @@ public final class DrillClient implements ClientSink {
         Banners.tick();
         Fx.tick();
         ToolFx.tick();
+        ClientPets.tick();
         for (Iterator<Later> it = LATER.iterator(); it.hasNext(); ) {
             Later l = it.next();
             if (ticks >= l.at) {
@@ -108,6 +109,7 @@ public final class DrillClient implements ClientSink {
     }
 
     public static void renderLevel(PoseStack ps, Camera camera, float partialTick) {
+        ClientPets.render(ps, camera, partialTick);
         Fx.render(ps, camera, partialTick);
         Pops.render(ps, camera, partialTick);
     }
@@ -118,6 +120,7 @@ public final class DrillClient implements ClientSink {
         Banners.clear();
         Fx.clear();
         ToolFx.clear();
+        ClientPets.clear();
         LATER.clear();
     }
 
@@ -207,6 +210,21 @@ public final class DrillClient implements ClientSink {
     @Override
     public void onToolFx(com.dragon.drill.network.ToolFxPacket msg) {
         ToolFx.on(msg);
+    }
+
+    @Override
+    public void onPets(com.dragon.drill.network.PetSyncPacket msg) {
+        ClientState.pets = msg;
+    }
+
+    @Override
+    public void onPetVisuals(com.dragon.drill.network.PetVisualsPacket msg) {
+        ClientState.petVisuals = msg.pets();
+    }
+
+    @Override
+    public void openPets() {
+        Minecraft.getInstance().setScreen(new PetScreen());
     }
 
     @Override
@@ -448,6 +466,34 @@ public final class DrillClient implements ClientSink {
                     play(SoundEvents.PLAYER_LEVELUP, 1.4f, 0.6f);
                 }
             }
+            case BannerPacket.PET_EGG -> {
+                String[] ja = {"浅層の卵", "深層の卵", "虚空の卵"}, en = {"Shallow Egg", "Deep Egg", "Void Egg"};
+                int k = (int) Math.max(0, Math.min(2, b.arg()));
+                Banners.show(t("卵を見つけた！", "Found an egg!"), t(ja[k] + "（ペット画面で温める）", en[k] + " (warm it in the pet screen)"),
+                        new int[]{0xE8E0C8, 0x8FB8FF, 0xC060FF}[k], 1.6f, 35);
+                play(SoundEvents.CHICKEN_EGG, 0.8f, 1f);
+            }
+            case BannerPacket.PET_HATCH -> hatchShow(b.arg(), null);
+            case BannerPacket.PET_HATCH_OTHER -> hatchShow(b.arg(), b.name());
+            case BannerPacket.PET_EVOLVE -> {
+                com.dragon.drill.game.pet.PetSpecies sp = com.dragon.drill.game.pet.PetSpecies.byId((int) (b.arg() / 10));
+                int stage = (int) (b.arg() % 10);
+                if (sp != null) {
+                    hitStop(() -> {
+                        Banners.flash(0xFFFFFF, 14);
+                        Banners.show(t("進化！", "Evolved!"), t(sp.stageJa[stage], sp.stageEn[stage]), 0x9AE66E, 2.6f, 50);
+                        play(SoundEvents.PLAYER_LEVELUP, 0.7f, 1f);
+                        play(SoundEvents.AMETHYST_BLOCK_RESONATE, 1f, 1f);
+                    });
+                }
+            }
+            case BannerPacket.PET_NODE -> {
+                com.dragon.drill.game.pet.PetNode n = com.dragon.drill.game.pet.PetNode.byId((int) b.arg());
+                if (n != null) {
+                    Banners.show(t("習得: " + n.nameJa, "Learned: " + n.nameEn), null, 0xFF7A9C, 1.8f, 35);
+                    play(SoundEvents.ENCHANTMENT_TABLE_USE, 1.2f, 0.8f);
+                }
+            }
             case BannerPacket.TOOL_NODE -> {
                 int idx = (int) b.arg();
                 com.dragon.drill.game.Tool tool = com.dragon.drill.game.Tool.byId(idx / com.dragon.drill.game.ToolTree.NODES);
@@ -470,6 +516,53 @@ public final class DrillClient implements ClientSink {
             }
             default -> {}
         }
+    }
+
+    private static final int[] STAR_COLOR = {0xE0E0E0, 0x80FF80, 0x60B0FF, 0xC070FF, 0xFFD23F};
+
+    /** The egg cracks three times, then the reveal: stars by colour, the shiny sparkle (owner null: yours). */
+    private static void hatchShow(long arg, String owner) {
+        com.dragon.drill.game.pet.PetSpecies sp = com.dragon.drill.game.pet.PetSpecies.byId((int) (arg / 100));
+        int stars = (int) (arg / 10 % 10);
+        boolean shiny = arg % 10 == 1;
+        if (sp == null || stars < 1 || stars > 5) return;
+        String starText = "★".repeat(stars) + "☆".repeat(5 - stars);
+        Component name = t((shiny ? "✦色違い✦ " : "") + sp.nameJa, (shiny ? "✦Shiny✦ " : "") + sp.nameEn);
+        if (owner != null) {   // someone else's big hatch: a short banner
+            Banners.show(Component.literal(starText).withStyle(s -> s.withColor(STAR_COLOR[stars - 1])),
+                    Component.literal(owner + ": ").append(name), STAR_COLOR[stars - 1], 1.6f, 40);
+            play(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.6f, 0.6f);
+            return;
+        }
+        for (int i = 0; i < 3; i++) {
+            int k = i;
+            later(i * 8, () -> {
+                Banners.show(t("……ピキッ", "...crack"), null, 0xE8E0C8, 1.2f + 0.3f * k, 10);
+                play(SoundEvents.TURTLE_EGG_CRACK, 0.9f + 0.15f * k, 1f);
+            });
+        }
+        later(26, () -> {
+            Runnable reveal = () -> {
+                if (stars >= 4 || shiny) Banners.flash(shiny ? 0xFFC0FF : STAR_COLOR[stars - 1], 16);
+                Banners.show(Component.literal(starText).withStyle(s -> s.withColor(STAR_COLOR[stars - 1])), name, STAR_COLOR[stars - 1],
+                        2.4f + 0.2f * stars, 60);
+                play(SoundEvents.TURTLE_EGG_HATCH, 1f, 1f);
+                if (stars >= 3) play(SoundEvents.PLAYER_LEVELUP, 0.8f + 0.1f * stars, 0.8f);
+                if (stars >= 5 || shiny) play(SoundEvents.TOTEM_USE, 1.2f, 0.7f);
+                Minecraft mc = Minecraft.getInstance();
+                if (mc.level != null && mc.player != null) {
+                    var particle = shiny ? net.minecraft.core.particles.ParticleTypes.WAX_ON
+                            : stars >= 4 ? net.minecraft.core.particles.ParticleTypes.END_ROD : net.minecraft.core.particles.ParticleTypes.POOF;
+                    for (int i = 0; i < 30 + stars * 15; i++) {
+                        double a = i * 0.7, r = 0.5 + (i % 10) * 0.15;
+                        mc.level.addParticle(particle, mc.player.getX() + Math.cos(a) * r, mc.player.getY() + 1 + (i % 7) * 0.15,
+                                mc.player.getZ() + Math.sin(a) * r, Math.cos(a) * 0.05, 0.08, Math.sin(a) * 0.05);
+                    }
+                }
+            };
+            if (stars >= 4 || shiny) hitStop(reveal);
+            else reveal.run();
+        });
     }
 
     @Override

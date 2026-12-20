@@ -12,7 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * /drillionaire vote yes|no, /drillionaire collapse (start the vote),
- * /drillionaire admin give &lt;amount&gt; | depth &lt;n&gt; | sp &lt;n&gt; | rp &lt;n&gt; | reset (op level 2).
+ * /drillionaire admin give &lt;amount&gt; | depth &lt;n&gt; | sp &lt;n&gt; | rp &lt;n&gt; | egg &lt;kind 0-2&gt; &lt;count&gt; | bp &lt;n&gt; | reset (op level 2).
  */
 public final class DrillCommands {
     private DrillCommands() {}
@@ -61,6 +61,24 @@ public final class DrillCommands {
                             s.rpBonus += IntegerArgumentType.getInteger(c, "points");
                             AbyssGame.sendSkills(p, s, d);
                             c.getSource().sendSuccess(() -> Component.literal("RP " + s.rpAvailable(d.rpTotal)), false);
+                            return 1;
+                        })))
+                        .then(Commands.literal("egg").then(Commands.argument("kind", IntegerArgumentType.integer(0, 2))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 12)).executes(c -> {
+                                    ServerPlayer p = c.getSource().getPlayerOrException();
+                                    PlayerState s = AbyssGame.data(p.server).player(p.getUUID());
+                                    int kind = IntegerArgumentType.getInteger(c, "kind"), n = IntegerArgumentType.getInteger(c, "count");
+                                    for (int i = 0; i < n; i++) com.dragon.drill.game.pet.Pets.addEgg(p, s, kind);
+                                    com.dragon.drill.game.pet.Pets.sync(p, s);
+                                    c.getSource().sendSuccess(() -> Component.literal("Eggs " + s.eggs.size()), false);
+                                    return 1;
+                                }))))
+                        .then(Commands.literal("bp").then(Commands.argument("points", IntegerArgumentType.integer(1, 10000)).executes(c -> {
+                            ServerPlayer p = c.getSource().getPlayerOrException();
+                            PlayerState s = AbyssGame.data(p.server).player(p.getUUID());
+                            s.bpEarned += IntegerArgumentType.getInteger(c, "points");
+                            com.dragon.drill.game.pet.Pets.sync(p, s);
+                            c.getSource().sendSuccess(() -> Component.literal("BP " + com.dragon.drill.game.pet.Pets.bpAvailable(s)), false);
                             return 1;
                         })))
                         .then(Commands.literal("reset").executes(c -> {

@@ -19,7 +19,7 @@ import java.util.function.Function;
  * Handlers always run on the main thread.
  */
 public final class Network {
-    public static final String VERSION = "4";
+    public static final String VERSION = "5";
     public static final ResourceLocation CHANNEL = new ResourceLocation(Drillionaire.MODID, "main");
 
     /** toServer: handler on the server (with the sender); toClient: handler on the client. Exactly one is set. */
@@ -53,7 +53,12 @@ public final class Network {
             toClient(8, "skills", SkillSyncPacket.class, SkillSyncPacket::encode, SkillSyncPacket::decode,
                     m -> Drillionaire.client.onSkills(m)),
             toClient(9, "fx", FxPacket.class, FxPacket::encode, FxPacket::decode, m -> Drillionaire.client.onFx(m)),
-            toClient(10, "toolfx", ToolFxPacket.class, ToolFxPacket::encode, ToolFxPacket::decode, m -> Drillionaire.client.onToolFx(m)));
+            toClient(10, "toolfx", ToolFxPacket.class, ToolFxPacket::encode, ToolFxPacket::decode, m -> Drillionaire.client.onToolFx(m)),
+            toClient(11, "pets", PetSyncPacket.class, PetSyncPacket::encode, PetSyncPacket::decode, m -> Drillionaire.client.onPets(m)),
+            toClient(12, "petvisuals", PetVisualsPacket.class, PetVisualsPacket::encode, PetVisualsPacket::decode,
+                    m -> Drillionaire.client.onPetVisuals(m)),
+            toServer(13, "pet", PetPacket.class, PetPacket::encode, PetPacket::decode,
+                    (m, p) -> com.dragon.drill.game.pet.Pets.action(p, m.action(), m.arg())));
 
     private Network() {}
 

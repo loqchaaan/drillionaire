@@ -13,15 +13,22 @@ public final class Balance {
     /** Pit radius: 33x33 at the start of a run, 65x65 from depth 20, 129x129 with the relic (later). */
     public static final int RADIUS_START = 16, RADIUS_WIDE = 32, RADIUS_MEGA = 64;
     public static final int EXPAND_DEPTH = 20;
-    /** Layers below the current floor that already exist as real blocks. */
-    public static final int LOOKAHEAD = 3;
+    /**
+     * Layers below the current floor that already exist as real blocks (v0.5.1: 3 -> 20, so wide / deep hits and tools
+     * no longer leave you falling through to nothing).
+     */
+    public static final int LOOKAHEAD = 20;
+    /** The first layers under the floor are real; deeper ones are drafts (rolled again when they come this near). */
+    public static final int REAL_AHEAD = 5;
     /** Floor of depth 0; the pit loops back here after SEGMENT layers (the world isn't infinitely deep). */
     public static final int Y_TOP = 250;
     public static final int SEGMENT = 290;   // floors at y 250 .. -39
     /** At most this many layers break per second (the blocks have to keep up). */
     public static final int LAYER_BREAK_COOLDOWN_TICKS = 10;
     /** Real block changes per tick (the logic is instant; the world follows like a ripple). */
-    public static final int BLOCKS_PER_TICK = 1200;
+    public static final int BLOCKS_PER_TICK = 1500;
+    /** Block changes a tick for the background work (draft layers far below, clearing old layers), at least BACKGROUND_MIN. */
+    public static final int BLOCKS_TOTAL_PER_TICK = 2000, BACKGROUND_MIN = 400;
 
     /** A layer falls when this share of it is broken (the rest crumbles at once and is paid out). */
     public static double breakRatio(int radius) {

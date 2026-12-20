@@ -25,6 +25,13 @@ public final class ClientState {
     public static int[] toolPower = new int[com.dragon.drill.game.Tool.values().length];
     public static byte[] toolTree = new byte[com.dragon.drill.game.Tool.values().length * com.dragon.drill.game.ToolTree.NODES];
     public static int tntCharges, rodBiteTick = -1, rodWindow = 4;
+    /** Pets (PetSyncPacket): yours, the eggs, the ones out, the pet tree; and whose pets to draw (PetVisualsPacket). */
+    public static com.dragon.drill.network.PetSyncPacket pets;
+    public static java.util.List<com.dragon.drill.network.PetVisualsPacket.Entry> petVisuals = java.util.List.of();
+
+    public static byte[] petTree() {
+        return pets == null ? new byte[com.dragon.drill.game.pet.PetNode.values().length] : pets.tree();
+    }
     public static int combo;
     public static int comboTick = -1000;
     /** The weak point shown to you, and until which client tick. */
@@ -42,6 +49,8 @@ public final class ClientState {
         respecUsed = false;
         combo = 0;
         weakPos = null;
+        pets = null;
+        petVisuals = java.util.List.of();
     }
 
     public static boolean ja() {

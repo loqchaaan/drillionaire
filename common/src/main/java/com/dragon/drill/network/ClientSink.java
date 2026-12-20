@@ -21,6 +21,12 @@ public interface ClientSink {
 
     default void onToolFx(ToolFxPacket msg) {}
 
+    default void onPets(PetSyncPacket msg) {}
+
+    default void onPetVisuals(PetVisualsPacket msg) {}
+
+    default void openPets() {}
+
     default void openSkillTree() {}
 
     default void openUpgradeScreen() {}

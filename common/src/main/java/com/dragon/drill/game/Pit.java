@@ -11,6 +11,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.TreeMap;
 
 import static com.dragon.drill.game.Balance.*;
 
@@ -23,6 +24,10 @@ public final class Pit {
     private record Change(long pos, BlockState state) {}
 
     private static final ArrayDeque<Change> QUEUE = new ArrayDeque<>();
+    /** Background: the blocks of draft layers (by layer index, nearest first). Dropped when a layer is rolled again. */
+    private static final TreeMap<Long, ArrayDeque<Change>> DRAFT = new TreeMap<>();
+    /** Background: old layers being cleared (collapse), by y. A new layer at that y keeps only what is outside it. */
+    private static final TreeMap<Integer, ArrayDeque<Change>> CLEAR = new TreeMap<>();
 
     private Pit() {}
 
@@ -36,39 +41,77 @@ public final class Pit {
         QUEUE.add(new Change(pos.asLong(), state));
     }
 
+    private static void setDraft(long layer, BlockPos pos, BlockState state) {
+        DRAFT.computeIfAbsent(layer, k -> new ArrayDeque<>()).add(new Change(pos.asLong(), state));
+    }
+
+    private static void setClear(BlockPos pos, BlockState state) {
+        CLEAR.computeIfAbsent(pos.getY(), k -> new ArrayDeque<>()).add(new Change(pos.asLong(), state));
+    }
+
     public static int queued() {
-        return QUEUE.size();
+        int n = QUEUE.size();
+        for (ArrayDeque<Change> q : DRAFT.values()) n += q.size();
+        for (ArrayDeque<Change> q : CLEAR.values()) n += q.size();
+        return n;
     }
 
     public static void clearQueue() {
         QUEUE.clear();
+        DRAFT.clear();
+        CLEAR.clear();
     }
 
-    /** Applies the queued block changes (no neighbour updates, no drops, no light work worth mentioning: fullbright). */
+    /**
+     * Applies the queued block changes (no neighbour updates, no drops, no light work worth mentioning: fullbright).
+     * The near work first (breaks, the floor and the layers just under it), then the background with what is left.
+     */
     public static void tickQueue(ServerLevel level) {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        for (int i = 0; i < BLOCKS_PER_TICK && !QUEUE.isEmpty(); i++) {
-            Change c = QUEUE.poll();
+        int used = apply(level, QUEUE, BLOCKS_PER_TICK, p);
+        int spare = Math.max(BACKGROUND_MIN, BLOCKS_TOTAL_PER_TICK - used);
+        while (spare > 0 && !CLEAR.isEmpty()) {
+            var e = CLEAR.firstEntry();
+            spare -= apply(level, e.getValue(), spare, p);
+            if (e.getValue().isEmpty()) CLEAR.remove(e.getKey());
+        }
+        while (spare > 0 && !DRAFT.isEmpty()) {
+            var e = DRAFT.firstEntry();
+            spare -= apply(level, e.getValue(), spare, p);
+            if (e.getValue().isEmpty()) DRAFT.remove(e.getKey());
+        }
+    }
+
+    private static int apply(ServerLevel level, ArrayDeque<Change> q, int max, BlockPos.MutableBlockPos p) {
+        int n = 0;
+        for (; n < max && !q.isEmpty(); n++) {
+            Change c = q.poll();
             p.set(BlockPos.getX(c.pos), BlockPos.getY(c.pos), BlockPos.getZ(c.pos));
             if (level.getBlockState(p) != c.state) level.setBlock(p, c.state, 2 | 16);
         }
+        return n;
     }
 
     /** Applies everything queued now (tests). */
     public static void flushQueue(ServerLevel level) {
-        while (!QUEUE.isEmpty()) tickQueue(level);
+        while (queued() > 0) tickQueue(level);
     }
 
-    /** Puts a cell (and the pillar above anchors and cores) into the world. */
+    /** Puts a cell (and the pillar above anchors and cores) into the world (drafts: in the background). */
     public static void placeCell(Layer l, int i) {
         int x = l.x(i), z = l.z(i);
         byte c = l.cell[i];
-        set(new BlockPos(x, l.y, z), DrillContent.blockFor(l.index, c, l.sector(x, z)));
+        put(l, new BlockPos(x, l.y, z), DrillContent.blockFor(l.index, c, l.sector(x, z)));
         if (c == Layer.ANCHOR || c == Layer.CORE) {
             BlockState pillar = (c == Layer.ANCHOR ? DrillContent.ANCHOR_PILLAR : DrillContent.CORE_PILLAR).get().defaultBlockState();
-            set(new BlockPos(x, l.y + 1, z), pillar);
-            set(new BlockPos(x, l.y + 2, z), pillar);
+            put(l, new BlockPos(x, l.y + 1, z), pillar);
+            put(l, new BlockPos(x, l.y + 2, z), pillar);
         }
+    }
+
+    private static void put(Layer l, BlockPos pos, BlockState state) {
+        if (l.draft) setDraft(l.index, pos, state);
+        else set(pos, state);
     }
 
     /** Removes a cell from the world (with its pillar). */
@@ -89,10 +132,20 @@ public final class Pit {
         public static final Chances BASE = new Chances(1, DIAMOND_LAYER_CHANCE, VOID_LAYER_CHANCE, 1, false, false);
     }
 
-    /** Makes the layers [depth, depth + LOOKAHEAD) exist. */
+    /**
+     * Makes the layers [depth, depth + LOOKAHEAD) exist. The first REAL_AHEAD are real; a draft that comes this near is
+     * rolled again with the chances of now (so new skills show within a few layers, not 20).
+     */
     public static void ensureGenerated(ServerLevel level, AbyssData d, Chances ch) {
+        for (long k = d.depth; k < d.depth + REAL_AHEAD; k++) {
+            Layer l = d.layers.get(k);
+            if (l != null && l.draft) {
+                DRAFT.remove(k);
+                generate(level, d, k, ch, false);
+            }
+        }
         long to = d.generatedTo();
-        while (to < d.depth + LOOKAHEAD) generate(level, d, to++, ch);
+        for (; to < d.depth + LOOKAHEAD; to++) generate(level, d, to, ch, to >= d.depth + REAL_AHEAD);
     }
 
     private static int pickSector(RandomSource r) {
@@ -106,9 +159,10 @@ public final class Pit {
         return 0;
     }
 
-    static Layer generate(ServerLevel level, AbyssData d, long k, Chances ch) {
+    static Layer generate(ServerLevel level, AbyssData d, long k, Chances ch, boolean draft) {
         RandomSource r = level.random;
         Layer l = new Layer(k, yOf(k), d.radius);
+        l.draft = draft;
         for (int s = 0; s < 9; s++) l.sectors[s] = (byte) pickSector(r);
         if (k < 3) java.util.Arrays.fill(l.sectors, (byte) S_NORMAL);   // the first layers: plain, to learn
         else if (ch.fertile()) {   // W03: always a rich or resonant sector
@@ -148,19 +202,23 @@ public final class Pit {
         // jackpots
         long now = level.getGameTime();
         double dChance = ch.diamond() * (voidZone ? 2 : 1);
-        boolean diamond = (!d.firstDiamondPlaced && k >= DIAMOND_PITY_DEPTH)
-                || (d.firstDiamondPlaced && now - d.lastDiamondTick > DIAMOND_PITY_TICKS) || r.nextDouble() < dChance;
-        if (diamond) {
+        // the pity diamond only for real layers (drafts are rolled again when they come near)
+        boolean pity = !draft && ((!d.firstDiamondPlaced && k >= DIAMOND_PITY_DEPTH)
+                || (d.firstDiamondPlaced && now - d.lastDiamondTick > DIAMOND_PITY_TICKS));
+        if (pity || r.nextDouble() < dChance) {
             placeRandom(l, r, Layer.DIAMOND);
-            d.firstDiamondPlaced = true;
-            d.lastDiamondTick = now;
+            if (!draft) {
+                d.firstDiamondPlaced = true;
+                d.lastDiamondTick = now;
+            }
         }
         if (r.nextDouble() < ch.voidChance() * (voidZone ? 2 : 1)) placeRandom(l, r, Layer.VOID);
         if (l.event == Layer.EV_RUSH) for (int i = 0; i < RUSH_DIAMONDS; i++) placeRandom(l, r, Layer.DIAMOND);
         l.total = l.alive = n;
         d.layers.put(k, l);
+        keepClearOutside(l);
         for (int i = 0; i < n; i++) placeCell(l, i);
-        placeWalls(l.y, l.radius);
+        placeWalls(l, l.y, l.radius);
         return l;
     }
 
@@ -172,6 +230,27 @@ public final class Pit {
                 return;
             }
         }
+    }
+
+    /** The walls of a layer (drafts: in the background). */
+    private static void placeWalls(Layer l, int y, int radius) {
+        BlockState wall = DrillContent.PIT_WALL.get().defaultBlockState();
+        int w = radius + 1;
+        for (int i = -w; i <= w; i++) {
+            put(l, new BlockPos(i, y, -w), wall);
+            put(l, new BlockPos(i, y, w), wall);
+            put(l, new BlockPos(-w, y, i), wall);
+            put(l, new BlockPos(w, y, i), wall);
+        }
+    }
+
+    /** An old layer being cleared at this y: keep clearing only what is outside the new layer (and its walls). */
+    private static void keepClearOutside(Layer l) {
+        ArrayDeque<Change> q = CLEAR.get(l.y);
+        if (q == null) return;
+        int w = l.radius + 1;
+        q.removeIf(c -> Math.abs(BlockPos.getX(c.pos)) <= w && Math.abs(BlockPos.getZ(c.pos)) <= w);
+        if (q.isEmpty()) CLEAR.remove(l.y);
     }
 
     private static void placeWalls(int y, int radius) {
@@ -188,8 +267,25 @@ public final class Pit {
     /** Removes all existing layers from the world and the data (collapse, admin depth change). */
     public static void clearAll(ServerLevel level, AbyssData d) {
         BlockState air = Blocks.AIR.defaultBlockState();
+        DRAFT.clear();
+        // in the background (21 layers can be 350 000 blocks): the new floor comes first
         for (Layer l : d.layers.values()) {
-            for (int i = 0; i < l.cell.length; i++) if (l.cell[i] != Layer.AIR) removeCell(l, i, l.cell[i]);
+            for (int i = 0; i < l.cell.length; i++) {
+                byte c = l.cell[i];
+                if (c == Layer.AIR) continue;
+                setClear(new BlockPos(l.x(i), l.y, l.z(i)), air);
+                if (c == Layer.ANCHOR || c == Layer.CORE) {
+                    setClear(new BlockPos(l.x(i), l.y + 1, l.z(i)), air);
+                    setClear(new BlockPos(l.x(i), l.y + 2, l.z(i)), air);
+                }
+            }
+            int w = l.radius + 1;
+            for (int i = -w; i <= w; i++) {
+                setClear(new BlockPos(i, l.y, -w), air);
+                setClear(new BlockPos(i, l.y, w), air);
+                setClear(new BlockPos(-w, l.y, i), air);
+                setClear(new BlockPos(w, l.y, i), air);
+            }
         }
         d.layers.clear();
         // what is left of a layer whose blocks were still being removed
@@ -212,7 +308,8 @@ public final class Pit {
         List<Long> keys = new ArrayList<>(d.layers.keySet());
         d.layers.clear();
         d.radius = newRadius;
-        for (long k : keys) generate(level, d, k, ch);
+        DRAFT.clear();
+        for (long k : keys) generate(level, d, k, ch, k >= d.depth + REAL_AHEAD);
         BlockState air = Blocks.AIR.defaultBlockState();
         int top = Math.min(Y_TOP + 3, floorY + (int) (d.depth % SEGMENT) + 3);
         for (int y = floorY + 1; y <= top; y++) {
@@ -239,7 +336,7 @@ public final class Pit {
                 if (l.cell[i] == Layer.AIR) set(new BlockPos(l.x(i), l.y, l.z(i)), air);
                 else placeCell(l, i);
             }
-            placeWalls(l.y, l.radius);
+            placeWalls(l, l.y, l.radius);
         }
     }
 

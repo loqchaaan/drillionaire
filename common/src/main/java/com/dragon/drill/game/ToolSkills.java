@@ -66,6 +66,8 @@ public final class ToolSkills {
     private record Step(long at, Cast cast, Runnable run, double tntX, double tntZ) {}
 
     private static final List<Step> PENDING = new ArrayList<>();
+    /** Layers the sword cuts through (it used to be "all the prepared layers", 4 when there were 3 below the floor). */
+    private static final int SWORD_DEPTH = 4;
     /** The cast whose blocks are breaking right now (its bonuses and total). */
     static Cast current;
 
@@ -661,7 +663,7 @@ public final class ToolSkills {
                 }
             }
             schedule(start + 10 + i / 8, c, () -> {
-                for (int k = 0; k <= Balance.LOOKAHEAD; k++) hitAll(lvl, d, c, cells, layer(d, k), k == 0 ? 1 : falloff, EffectBatchPacket.SUPER);
+                for (int k = 0; k < SWORD_DEPTH; k++) hitAll(lvl, d, c, cells, layer(d, k), k == 0 ? 1 : falloff, EffectBatchPacket.SUPER);
             });
         }
     }

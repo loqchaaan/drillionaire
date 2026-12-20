@@ -221,5 +221,21 @@
   "drillionaire.tree.tool_not_owned": "Buy this tool to upgrade it (Tools in the upgrade screen)",
   "drillionaire.tree.need_all3": "Opens when the ends of all 3 branches are taken",
   "drillionaire.screen.tools": "Tools (digging skills)",
-  "drillionaire.banner.tool_result": "%s: %s blocks"
+  "drillionaire.banner.tool_result": "%s: %s blocks",
+  "drillionaire.pets.title": "Pets",
+  "drillionaire.pets.tree": "Pet Tree ▶",
+  "drillionaire.pets.in": "Put back",
+  "drillionaire.pets.out": "Take out",
+  "drillionaire.pets.loading": "Loading...",
+  "drillionaire.pets.header": "Out %s/%s · %s pets · BP %s",
+  "drillionaire.pets.eggs": "Eggs %s/%s (warmed from the top)",
+  "drillionaire.pets.no_eggs": "Eggs come from layer breaks, cores, diamond veins and void crystals",
+  "drillionaire.pets.pity": "%s more eggs to a guaranteed 4+ stars",
+  "drillionaire.pets.none": "No pets yet. Warm an egg!",
+  "drillionaire.pets.pick": "Pick a pet (double-click: take out / put back)",
+  "drillionaire.screen.pets": "Pets",
+  "drillionaire.tree.tab_pets": "Pets",
+  "drillionaire.tree.pick_pet": "Pick a node (paid with BP, kept through the collapse)",
+  "drillionaire.tree.need_bp": "Not enough BP (%s more)",
+  "drillionaire.tree.need_30": "Opens after %s nodes"
 }

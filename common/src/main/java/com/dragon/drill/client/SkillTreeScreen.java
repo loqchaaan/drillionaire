@@ -51,6 +51,23 @@ public class SkillTreeScreen extends Screen {
     private static boolean relicTab;
     /** The tool tab: which tool's tree (-1: not the tool tab). */
     private static int toolTab = -1;
+    /** The pet tree tab. */
+    private static boolean petTab;
+    private final List<Node> petNodes = new ArrayList<>();
+
+    /** A node of the pet tree. */
+    private record PetKey(com.dragon.drill.game.pet.PetNode node) {}
+
+    /** Where each node of a pet branch sits (n = 1..8): distance, angle in half-sectors (6 branches). */
+    private static final float[][] PET_POLAR = {{1.9f, 0}, {3.1f, -0.42f}, {3.1f, 0.42f}, {4.3f, -0.5f}, {4.3f, 0.5f}, {5.4f, 0}, {6.5f, 0}, {7.7f, 0}};
+
+    /** Opens the tree on the pet tab. */
+    public static SkillTreeScreen forPets() {
+        if (!petTab) panX = panY = 0;
+        relicTab = false;
+        petTab = true;
+        return new SkillTreeScreen();
+    }
     private final List<Node> skillNodes = new ArrayList<>(), relicNodes = new ArrayList<>();
     @SuppressWarnings("unchecked")
     private final List<Node>[] toolNodes = new List[Tool.values().length];
@@ -61,8 +78,9 @@ public class SkillTreeScreen extends Screen {
 
     /** Opens the tree on the mining skills tab (from the upgrade screen). */
     public static SkillTreeScreen forSkills() {
-        if (relicTab || toolTab >= 0) panX = panY = 0;
+        if (relicTab || toolTab >= 0 || petTab) panX = panY = 0;
         relicTab = false;
+        petTab = false;
         toolTab = -1;
         return new SkillTreeScreen();
     }
@@ -70,6 +88,7 @@ public class SkillTreeScreen extends Screen {
     /** Opens the tree on a tool's tab. */
     public static SkillTreeScreen forTool(Tool t) {
         relicTab = false;
+        petTab = false;
         toolTab = t.ordinal();
         panX = 0;
         panY = toolPan();
@@ -82,12 +101,12 @@ public class SkillTreeScreen extends Screen {
     }
 
     private static boolean toolMode() {
-        return !relicTab && toolTab >= 0;
+        return !relicTab && !petTab && toolTab >= 0;
     }
     private Node selected, hovered;
     private boolean dragging;
     private double dragDist;
-    private Flat tabMining, tabRelic, tabTools, buySp, respec, learn;
+    private Flat tabMining, tabRelic, tabTools, tabPets, buySp, respec, learn;
     private final float[][] stars = new float[140][3];
 
     private enum State { TAKEN, AVAILABLE, AFFORDLESS, LOCKED }
@@ -134,6 +153,21 @@ public class SkillTreeScreen extends Screen {
             for (Node n : list) for (int p : ToolTree.prereqs(((ToolKey) n.key).n())) n.pre.add(list.get(p));
             toolNodes[t.ordinal()] = list;
         }
+        double petHalf = Math.PI / com.dragon.drill.game.pet.PetNode.Branch.values().length;
+        for (com.dragon.drill.game.pet.PetNode pn : com.dragon.drill.game.pet.PetNode.values()) {
+            float wx = 0, wy = 0;
+            int color = 0xFF7A9C;
+            if (pn.branch != null) {
+                float[] p = PET_POLAR[pn.n - 1];
+                double a = -Math.PI / 2 + pn.branch.ordinal() * 2 * petHalf + p[1] * petHalf;
+                wx = (float) (Math.cos(a) * p[0] * UNIT * SPREAD);
+                wy = (float) (Math.sin(a) * p[0] * UNIT * SPREAD);
+                color = pn.branch.color;
+            }
+            int kind = pn == com.dragon.drill.game.pet.PetNode.CENTER ? ULTIMATE : pn.keystone() ? KEYSTONE : pn.ranked() ? RANKED : pn.n == 8 ? SHOWCASE : NORMAL;
+            petNodes.add(new Node(new PetKey(pn), wx, wy, color, kind, TreeIcons.of(pn), new ArrayList<>(), false));
+        }
+        for (Node n : petNodes) for (com.dragon.drill.game.pet.PetNode p : ((PetKey) n.key).node().prereqs()) n.pre.add(petNodes.get(p.ordinal()));
     }
 
     private static float[] rot(double a, float f, float s, float unit) {
@@ -169,12 +203,14 @@ public class SkillTreeScreen extends Screen {
     protected void init() {
         addRenderableWidget(new Flat(8, 6, 84, 18, Component.translatable("drillionaire.tree.back"), 0xA0A0B0,
                 b -> minecraft.setScreen(new UpgradeScreen())));
-        tabMining = addRenderableWidget(new Flat(width / 2 - 152, 6, 100, 18, Component.translatable("drillionaire.tree.tab_mining"),
+        tabMining = addRenderableWidget(new Flat(width / 2 - 164, 6, 80, 18, Component.translatable("drillionaire.tree.tab_mining"),
                 0x55D0FF, b -> switchTab(0)));
-        tabRelic = addRenderableWidget(new Flat(width / 2 - 50, 6, 100, 18, Component.translatable("drillionaire.tree.tab_relic"),
+        tabRelic = addRenderableWidget(new Flat(width / 2 - 82, 6, 80, 18, Component.translatable("drillionaire.tree.tab_relic"),
                 0xE070FF, b -> switchTab(1)));
-        tabTools = addRenderableWidget(new Flat(width / 2 + 52, 6, 100, 18, Component.translatable("drillionaire.tree.tab_tools"),
+        tabTools = addRenderableWidget(new Flat(width / 2, 6, 80, 18, Component.translatable("drillionaire.tree.tab_tools"),
                 0xFF7AD9, b -> switchTab(2)));
+        tabPets = addRenderableWidget(new Flat(width / 2 + 82, 6, 80, 18, Component.translatable("drillionaire.tree.tab_pets"),
+                0xFF7A9C, b -> switchTab(3)));
         toolButtons.clear();
         for (Tool t : Tool.values()) {
             ItemStack icon = new ItemStack(com.dragon.drill.content.DrillContent.TOOLS[t.ordinal()].get());
@@ -201,9 +237,10 @@ public class SkillTreeScreen extends Screen {
 
     /** 0 skills, 1 relics, 2 tools. */
     private void switchTab(int tab) {
-        int now = relicTab ? 1 : toolMode() ? 2 : 0;
+        int now = relicTab ? 1 : petTab ? 3 : toolMode() ? 2 : 0;
         if (now == tab) return;
         relicTab = tab == 1;
+        petTab = tab == 3;
         if (tab == 2 && toolTab < 0) toolTab = 0;
         if (tab == 0) toolTab = -1;
         panX = 0;
@@ -220,8 +257,9 @@ public class SkillTreeScreen extends Screen {
         BigNum cost = Balance.skillPointCost(ClientState.spBought);
         buySp.setMessage(Component.translatable("drillionaire.tree.buy_sp", cost.format()));
         buySp.active = ClientState.g().gte(cost);
-        buySp.visible = !relicTab && !toolMode();
-        respec.visible = !relicTab && !toolMode() && ClientState.has(Relic.X05);
+        buySp.visible = !relicTab && !toolMode() && !petTab;
+        respec.visible = !relicTab && !toolMode() && !petTab && ClientState.has(Relic.X05);
+        tabPets.on = petTab;
         for (int i = 0; i < toolButtons.size(); i++) {
             Flat f = toolButtons.get(i);
             f.visible = toolMode();
@@ -229,7 +267,7 @@ public class SkillTreeScreen extends Screen {
         }
         tabTools.on = toolMode();
         respec.active = !ClientState.respecUsed && ClientState.skills.count() > 0;
-        tabMining.on = !relicTab && !toolMode();
+        tabMining.on = !relicTab && !toolMode() && !petTab;
         tabRelic.on = relicTab;
         Node focus = selected != null ? selected : null;
         learn.visible = focus != null;
@@ -248,10 +286,15 @@ public class SkillTreeScreen extends Screen {
         if (selected == null || state(selected) != State.AVAILABLE) return;
         if (selected.key instanceof Skill s) Network.sendToServer(new SkillPacket(SkillPacket.TAKE, s.ordinal()));
         else if (selected.key instanceof Relic r) Network.sendToServer(new SkillPacket(SkillPacket.TAKE_RELIC, r.ordinal()));
+        else if (selected.key instanceof PetKey pk) Network.sendToServer(new com.dragon.drill.network.PetPacket(com.dragon.drill.network.PetPacket.NODE, pk.node().ordinal()));
         else if (selected.key instanceof ToolKey k) Network.sendToServer(new SkillPacket(SkillPacket.TOOL_NODE, k.tool().ordinal() * 16 + k.n()));
     }
 
     // ------------------------------------------------------------ state
+
+    private static int petBp() {
+        return ClientState.pets == null ? 0 : ClientState.pets.bp();
+    }
 
     private static boolean owns(Tool t) {
         return (ClientState.tools & t.bit()) != 0;
@@ -262,6 +305,11 @@ public class SkillTreeScreen extends Screen {
             if (ClientState.skills.rank(s) >= s.maxRank()) return State.TAKEN;
             if (!ClientState.skills.canTake(s, ClientState.prestiges(), ClientState.keystoneLimit())) return State.LOCKED;
             return ClientState.sp >= s.cost() ? State.AVAILABLE : State.AFFORDLESS;
+        }
+        if (n.key instanceof PetKey pk) {
+            if (rank(n) >= maxRank(n)) return State.TAKEN;
+            if (!pk.node().canTake(ClientState.petTree())) return State.LOCKED;
+            return petBp() >= pk.node().cost() ? State.AVAILABLE : State.AFFORDLESS;
         }
         if (n.key instanceof ToolKey k) {
             if (rank(n) >= maxRank(n)) return State.TAKEN;
@@ -279,12 +327,13 @@ public class SkillTreeScreen extends Screen {
     }
 
     private static int cost(Node n) {
-        return n.key instanceof Skill s ? s.cost() : n.key instanceof Relic r ? r.cost : 0;
+        return n.key instanceof Skill s ? s.cost() : n.key instanceof Relic r ? r.cost : n.key instanceof PetKey pk ? pk.node().cost() : 0;
     }
 
     /** "SP 2", "RP 3", "1.2万 G". */
     private static String costText(Node n) {
         if (n.key instanceof ToolKey k) return toolCost(k).format() + " G";
+        if (n.key instanceof PetKey) return "BP " + cost(n);
         return (n.key instanceof Relic ? "RP " : "SP ") + cost(n);
     }
 
@@ -296,29 +345,33 @@ public class SkillTreeScreen extends Screen {
     private static int rank(Node n) {
         if (n.key instanceof Skill s) return ClientState.skills.rank(s);
         if (n.key instanceof ToolKey k) return ToolTree.rank(ClientState.toolTree, k.tool(), k.n());
+        if (n.key instanceof PetKey pk) return ClientState.petTree()[pk.node().ordinal()];
         return ClientState.has((Relic) n.key) ? 1 : 0;
     }
 
     private static int maxRank(Node n) {
         if (n.key instanceof Skill s) return s.maxRank();
         if (n.key instanceof ToolKey k) return ToolTree.node(k.tool(), k.n()).maxRank();
+        if (n.key instanceof PetKey pk) return pk.node().maxRank();
         return 1;
     }
 
     private static String name(Node n) {
         boolean ja = ClientState.ja();
         if (n.key instanceof ToolKey k) return ja ? ToolTree.node(k.tool(), k.n()).nameJa() : ToolTree.node(k.tool(), k.n()).nameEn();
+        if (n.key instanceof PetKey pk) return ja ? pk.node().nameJa : pk.node().nameEn;
         return n.key instanceof Skill s ? (ja ? s.nameJa : s.nameEn) : ja ? ((Relic) n.key).nameJa : ((Relic) n.key).nameEn;
     }
 
     private static String desc(Node n) {
         boolean ja = ClientState.ja();
         if (n.key instanceof ToolKey k) return ja ? ToolTree.node(k.tool(), k.n()).descJa() : ToolTree.node(k.tool(), k.n()).descEn();
+        if (n.key instanceof PetKey pk) return ja ? pk.node().descJa : pk.node().descEn;
         return n.key instanceof Skill s ? (ja ? s.descJa : s.descEn) : ja ? ((Relic) n.key).descJa : ((Relic) n.key).descEn;
     }
 
     private List<Node> nodes() {
-        return relicTab ? relicNodes : toolMode() ? toolNodes[toolTab] : skillNodes;
+        return relicTab ? relicNodes : petTab ? petNodes : toolMode() ? toolNodes[toolTab] : skillNodes;
     }
 
     private float sx(Node n) {
@@ -368,7 +421,7 @@ public class SkillTreeScreen extends Screen {
         VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
         links(vc, m, t);
         for (Node n : nodes()) frame(vc, m, n, t);
-        hub(vc, m);
+        if (!petTab) hub(vc, m);   // the pet tree has its center node there
         g.flush();
         for (Node n : nodes()) icon(g, n);
         labels(g);
@@ -380,7 +433,7 @@ public class SkillTreeScreen extends Screen {
         g.pose().popPose();
         Component ach = Component.translatable("drillionaire.tree.achievements", Integer.bitCount(ClientState.achievements),
                 Achievement.values().length);
-        if (!relicTab && !toolMode()) {
+        if (!relicTab && !toolMode() && !petTab) {
             g.drawString(font, ach, 8, height - 12, 0xFFD23F, true);
             if (mx < 8 + font.width(ach) && my > height - 14) achievementsTooltip(g, mx, my);
         }
@@ -409,10 +462,10 @@ public class SkillTreeScreen extends Screen {
             g.flush();
             return;
         }
-        float[] rings = relicTab ? new float[]{1.9f, 3.0f, 4.1f, 5.2f, 6.2f} : new float[]{2.4f, 3.65f, 4.95f, 6.3f, 7.7f, 9.6f};
+        float[] rings = relicTab ? new float[]{1.9f, 3.0f, 4.1f, 5.2f, 6.2f} : petTab ? new float[]{2.5f, 3.7f, 4.9f, 6.0f, 7.1f, 8.3f} : new float[]{2.4f, 3.65f, 4.95f, 6.3f, 7.7f, 9.6f};
         for (int i = 0; i < rings.length; i++) ring(vc, m, hubX(), hubY(), rings[i] * u, 1.2f, i % 2 == 0 ? 0x22A8B8FF : 0x14A8B8FF, 128);
-        int branches = relicTab ? 4 : Skill.Branch.values().length;
-        float spoke = relicTab ? 7.2f : 10.6f;
+        int branches = relicTab ? 4 : petTab ? com.dragon.drill.game.pet.PetNode.Branch.values().length : Skill.Branch.values().length;
+        float spoke = relicTab ? 7.2f : petTab ? 9.2f : 10.6f;
         for (int b = 0; b < branches; b++) {
             double a = -Math.PI / 2 + b * (2 * Math.PI / branches);
             line(vc, m, hubX(), hubY(), hubX() + (float) Math.cos(a) * spoke * u, hubY() + (float) Math.sin(a) * spoke * u, 1f, 0x10A8B8FF);
@@ -536,15 +589,20 @@ public class SkillTreeScreen extends Screen {
         g.pose().pushPose();
         g.pose().translate(hubX() - 8 * hs, hubY() - 8 * hs - 3 * zoom, -20);
         g.pose().scale(hs, hs, 1);
-        g.renderItem(pick, 0, 0);
+        if (!petTab) g.renderItem(pick, 0, 0);
         g.pose().popPose();
-        String hubText = relicTab ? "RP " + ClientState.rp : toolMode() ? ClientState.g().format() + " G" : "SP " + ClientState.sp;
+        String hubText = relicTab ? "RP " + ClientState.rp : petTab ? "BP " + petBp() : toolMode() ? ClientState.g().format() + " G" : "SP " + ClientState.sp;
         chip(g, (int) hubX(), (int) (hubY() + Math.max(16, 26 * zoom) - 4), hubText, relicTab ? 0xE070FF : toolMode() ? 0xFFD23F : 0x55D0FF, true);
         // branch tags
         if (toolMode()) {
             Tool t = Tool.values()[toolTab];
             tag(g, hubX(), hubY() + (ToolTree.POS[ToolTree.MASTERY][1] - 1.1f) * UNIT * SPREAD * zoom,
                     Component.translatable("item.drillionaire.abyss_" + t.id).getString() + (owns(t) ? "" : ClientState.ja() ? "（未購入）" : " (not bought)"), 0xFF7AD9);
+        } else if (petTab) {
+            for (com.dragon.drill.game.pet.PetNode.Branch b : com.dragon.drill.game.pet.PetNode.Branch.values()) {
+                float[] w = rot(-Math.PI / 2 + b.ordinal() * (2 * Math.PI / com.dragon.drill.game.pet.PetNode.Branch.values().length), 8.9f, 0, UNIT * SPREAD);
+                tag(g, hubX() + w[0] * zoom, hubY() + w[1] * zoom, ClientState.ja() ? b.nameJa : b.nameEn, b.color);
+            }
         } else if (relicTab) {
             for (Relic.Branch b : Relic.Branch.values()) {
                 float[] w = rot(-Math.PI / 2 + b.ordinal() * (Math.PI / 2), 6.7f, 0, UNIT * 1.15f);
@@ -594,7 +652,7 @@ public class SkillTreeScreen extends Screen {
         g.fillGradient(0, 0, width, TOP_H, 0xF0060910, 0xE00A0E18);
         g.fill(0, TOP_H - 1, width, TOP_H, 0x60E7B04A);
         // currencies at the right of the tabs
-        int x = width / 2 + 160;
+        int x = width / 2 + 172;
         x = currency(g, x, "◆ SP " + ClientState.sp, 0x55D0FF);
         x = currency(g, x, "✦ RP " + ClientState.rp, 0xE070FF);
         currency(g, x, "● " + ClientState.g().format() + " G", 0xFFD23F);
@@ -619,7 +677,7 @@ public class SkillTreeScreen extends Screen {
         round(g, px, py, pw, PANEL_H, edge);
         round(g, px + 1, py + 1, pw - 2, PANEL_H - 2, 0xF20A0E18);
         if (n == null) {
-            g.drawCenteredString(font, Component.translatable(relicTab ? "drillionaire.tree.pick_relic" : toolMode() ? "drillionaire.tree.pick_tool" : "drillionaire.tree.pick"),
+            g.drawCenteredString(font, Component.translatable(relicTab ? "drillionaire.tree.pick_relic" : petTab ? "drillionaire.tree.pick_pet" : toolMode() ? "drillionaire.tree.pick_tool" : "drillionaire.tree.pick"),
                     width / 2, py + PANEL_H / 2 - 4, 0xFF9AA3B8);
             g.pose().popPose();
             return;
@@ -656,7 +714,8 @@ public class SkillTreeScreen extends Screen {
         Component status = switch (state(n)) {
             case TAKEN -> Component.translatable("drillionaire.tree.taken");
             case AVAILABLE -> Component.translatable("drillionaire.tree.click");
-            case AFFORDLESS -> n.key instanceof ToolKey k ? Component.translatable("drillionaire.tree.need_g", toolCost(k).format())
+            case AFFORDLESS -> n.key instanceof PetKey ? Component.translatable("drillionaire.tree.need_bp", cost(n) - petBp())
+                    : n.key instanceof ToolKey k ? Component.translatable("drillionaire.tree.need_g", toolCost(k).format())
                     : Component.translatable(relicTab ? "drillionaire.tree.need_rp" : "drillionaire.tree.need_sp",
                     cost(n) - (relicTab ? ClientState.rp : ClientState.sp));
             default -> lockedReason(n);
@@ -667,6 +726,10 @@ public class SkillTreeScreen extends Screen {
     }
 
     private Component lockedReason(Node n) {
+        if (n.key instanceof PetKey pk) {
+            return Component.translatable(pk.node() == com.dragon.drill.game.pet.PetNode.CENTER ? "drillionaire.tree.need_30" : "drillionaire.tree.need_prev",
+                    com.dragon.drill.game.pet.PetNode.CENTER_NEEDS);
+        }
         if (n.key instanceof ToolKey k) {
             if (!owns(k.tool())) return Component.translatable("drillionaire.tree.tool_not_owned");
             return Component.translatable(k.n() == ToolTree.AWAKEN ? "drillionaire.tree.need_all3" : "drillionaire.tree.need_prev");

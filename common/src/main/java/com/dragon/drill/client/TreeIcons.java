@@ -103,6 +103,22 @@ final class TreeIcons {
         return RELIC.getOrDefault(r, ItemStack.EMPTY);
     }
 
+    /** The pet tree (by PetNode ordinal: 6 branches x 8, then the center). */
+    private static final Item[] PET = {
+            Items.TURTLE_EGG, Items.CAMPFIRE, Items.AMETHYST_SHARD, Items.EGG, Items.PRISMARINE_CRYSTALS, Items.SNIFFER_EGG, Items.HAY_BLOCK, Items.DIAMOND,
+            Items.WHEAT, Items.BONE_MEAL, Items.EXPERIENCE_BOTTLE, Items.BREAD, Items.WRITABLE_BOOK, Items.GOLDEN_CARROT, Items.IRON_SWORD,
+            Items.ENCHANTED_GOLDEN_APPLE,
+            Items.LEAD, Items.BELL, Items.NAME_TAG, Items.SADDLE, Items.GOAT_HORN, Items.CHAIN, Items.TRIDENT, Items.TOTEM_OF_UNDYING,
+            Items.POPPY, Items.CAKE, Items.COOKIE, Items.HEART_OF_THE_SEA, Items.SUNFLOWER, Items.FIREWORK_ROCKET, Items.PINK_PETALS, Items.BONE,
+            Items.RABBIT_FOOT, Items.EMERALD, Items.BLAZE_ROD, Items.ARROW, Items.ECHO_SHARD, Items.OCHRE_FROGLIGHT, Items.BEEF, Items.SPYGLASS,
+            Items.GOLD_NUGGET, Items.DIAMOND_ORE, Items.FIREWORK_STAR, Items.GOLD_INGOT, Items.ENDER_EYE, Items.GLOW_BERRIES, Items.CONDUIT,
+            Items.GOLD_BLOCK,
+            Items.NETHER_STAR};
+
+    static ItemStack of(com.dragon.drill.game.pet.PetNode n) {
+        return new ItemStack(PET[Math.min(PET.length - 1, n.ordinal())]);
+    }
+
     /** A node of a tool's own tree: the tool itself at the root, then the same icon per slot for every tool. */
     static ItemStack of(com.dragon.drill.game.Tool t, int n) {
         Item i = switch (n) {

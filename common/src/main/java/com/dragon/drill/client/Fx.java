@@ -130,6 +130,19 @@ public final class Fx {
                 }
                 DrillClient.play(SoundEvents.ANVIL_LAND, 0.6f, 0.5f);
             }
+            case FxPacket.PET_TECH -> {
+                com.dragon.drill.game.pet.PetSpecies sp = com.dragon.drill.game.pet.PetSpecies.byId(f.radius());
+                if (sp == null) break;
+                net.minecraft.world.entity.Entity owner = level.getEntity(f.ticks());
+                double ox = owner == null ? x : owner.getX(), oy = owner == null ? y : owner.getY(), oz = owner == null ? z : owner.getZ();
+                burst(level, ParticleTypes.HAPPY_VILLAGER, ox, oy + 0.5, oz, amount(12), 2.5, 0.4);
+                burst(level, ParticleTypes.NOTE, ox, oy + 1.2, oz, amount(4), 1.5, 0.2);
+                if (mc.player != null && owner == mc.player) {
+                    mc.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal(ClientState.ja() ? sp.nameJa + ": " + sp.techJa : sp.nameEn + ": " + sp.techEn)
+                            .withStyle(net.minecraft.ChatFormatting.LIGHT_PURPLE), false);
+                    DrillClient.play(SoundEvents.AMETHYST_BLOCK_CHIME, 1.8f, 0.5f);
+                }
+            }
             default -> {}
         }
     }

@@ -43,6 +43,19 @@ public final class PlayerState {
     public long relics;
     public int rpBonus;
 
+    // pets (kept forever, v0.6): the pets, the eggs (the first ones are warmed), the ones out, the pet tree and its BP
+    public final java.util.List<com.dragon.drill.game.pet.Pet> pets = new java.util.ArrayList<>();
+    public final java.util.List<com.dragon.drill.game.pet.Pet.Egg> eggs = new java.util.ArrayList<>();
+    public final java.util.List<Integer> petsOut = new java.util.ArrayList<>();
+    public final byte[] petTree = new byte[com.dragon.drill.game.pet.PetNode.values().length];
+    public int bpEarned, nextPetId = 1, eggsSinceHigh;
+    public long speciesSeen;
+    // pets, not saved
+    public final java.util.Map<Integer, Long> petTechAt = new java.util.HashMap<>();
+    public long petCritUntil, comboLockUntil, praiseUntil;
+    public double petExpCarry;
+    public boolean petDirty = true, petVisualsDirty = true;
+
     // not saved
     public BigNum earnedThisSecond = BigNum.ZERO;
     public int combo;
@@ -83,6 +96,11 @@ public final class PlayerState {
     public int spAvailable(long maxDepthRun) {
         return Balance.depthSkillPoints(maxDepthRun) + spBought + spBonus + (has(Relic.L01) ? 5 : 0) + (has(Relic.L04) ? 10 : 0)
                 - skills.spent();
+    }
+
+    public com.dragon.drill.game.pet.Pet pet(int id) {
+        for (com.dragon.drill.game.pet.Pet p : pets) if (p.id == id) return p;
+        return null;
     }
 
     public boolean owns(Tool t) {
@@ -151,6 +169,16 @@ public final class PlayerState {
         t.putIntArray("toolPower", toolPower);
         t.putByteArray("toolTree", toolTree);
         t.putInt("toolStacks", toolStacks);
+        net.minecraft.nbt.ListTag pl = new net.minecraft.nbt.ListTag();
+        for (com.dragon.drill.game.pet.Pet p : pets) pl.add(p.save());
+        t.put("pets", pl);
+        net.minecraft.nbt.ListTag el = new net.minecraft.nbt.ListTag();
+        for (com.dragon.drill.game.pet.Pet.Egg e : eggs) el.add(e.save());
+        t.put("eggs", el);
+        t.putIntArray("petsOut", petsOut.stream().mapToInt(Integer::intValue).toArray());
+        t.putByteArray("petTree", petTree);
+        t.putIntArray("petNums", new int[]{bpEarned, nextPetId, eggsSinceHigh});
+        t.putLong("speciesSeen", speciesSeen);
         return t;
     }
 
@@ -197,6 +225,21 @@ public final class PlayerState {
         byte[] tt = t.getByteArray("toolTree");
         System.arraycopy(tt, 0, s.toolTree, 0, Math.min(tt.length, s.toolTree.length));
         s.toolStacks = t.getInt("toolStacks");
+        for (net.minecraft.nbt.Tag x : t.getList("pets", 10)) {
+            com.dragon.drill.game.pet.Pet p = com.dragon.drill.game.pet.Pet.load((CompoundTag) x);
+            if (p != null) s.pets.add(p);
+        }
+        for (net.minecraft.nbt.Tag x : t.getList("eggs", 10)) s.eggs.add(com.dragon.drill.game.pet.Pet.Egg.load((CompoundTag) x));
+        for (int pid : t.getIntArray("petsOut")) if (s.pet(pid) != null) s.petsOut.add(pid);
+        byte[] ptr = t.getByteArray("petTree");
+        System.arraycopy(ptr, 0, s.petTree, 0, Math.min(ptr.length, s.petTree.length));
+        int[] pn = t.getIntArray("petNums");
+        if (pn.length >= 3) {
+            s.bpEarned = pn[0];
+            s.nextPetId = Math.max(1, pn[1]);
+            s.eggsSinceHigh = pn[2];
+        }
+        s.speciesSeen = t.getLong("speciesSeen");
         s.lastUnit = s.g.unitIndex();
         return s;
     }

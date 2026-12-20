@@ -181,7 +181,7 @@ public final class AbyssGame {
 
     private static double swingMult(PlayerState s, AbyssData d, long now) {
         SkillSet k = s.skills;
-        double m = 1 + (k.has(M02) ? 0.10 : 0) + 0.03 * k.rank(M18) + (feverOn(d, now) && k.has(F06) ? 0.25 : 0) + (now < s.toolSpeedUntil ? 0.2 : 0)
+        double m = 1 + (k.has(M02) ? 0.10 : 0) + 0.03 * k.rank(M18) + (feverOn(d, now) && k.has(F06) ? 0.25 : 0) + (now < s.toolSpeedUntil ? 0.2 : 0) + com.dragon.drill.game.pet.Pets.speedAdd(s)
                 + 0.05 * team.others(C06, s);
         return k.has(D11) ? m * 0.3 : m;
     }
@@ -215,6 +215,7 @@ public final class AbyssGame {
         if (fever) add += (k.has(E19) ? 0.4 : 0) + 0.08 * k.rank(F16);
         if (k.has(M20) && liveCombo(s, now) >= 50) add += 0.3;
         if (team.has(C09)) add += 0.10;
+        add += com.dragon.drill.game.pet.Pets.gAdd(s, now);
         int mine = s.totalLevels();
         for (int lv : team.catchUpLevels) if (lv > mine) add += 0.25;
         double m = add;
@@ -253,6 +254,7 @@ public final class AbyssGame {
         Pit.tickQueue(lvl);
         List<ServerPlayer> pit = lvl.players();
         team = Team.of(d, pit);
+        com.dragon.drill.game.pet.Pets.tickTeam(d, pit);
         if (d.collapseAt >= 0 && now >= d.collapseAt) executeCollapse(lvl, d);
         if (d.voteActive()) resolveVote(lvl, d);
         if (now % 10 == 0) for (ServerPlayer p : server.getPlayerList().getPlayers()) sendHud(p, d);
@@ -277,6 +279,7 @@ public final class AbyssGame {
             if (p.getY() < floorY - Balance.LOOKAHEAD - 4 && !p.isSpectator()) toFloor(p, d);
             moveSpeed(p, (s.skills.has(D02) ? 0.2 : 0) + 0.04 * s.skills.rank(D16));
             if (now % 20 == 0) ToolSkills.rechargeTnt(p, s, now, fever);
+            com.dragon.drill.game.pet.Pets.tick(lvl, d, p, s, now);
             if (now % 4 == 0 && s.level(Upgrade.DRILL) > 0) drill(lvl, d, p, s, now);
             weakPoint(p, s, d, now);
             if (fever && now % 20 == 0 && s.skills.has(F12)) earn(p, s, s.rate, false, now);
@@ -294,6 +297,7 @@ public final class AbyssGame {
                 s.earnedThisSecond = BigNum.ZERO;
             }
         }
+        if (now % 40 == 0 || com.dragon.drill.game.pet.Pets.visualsDirty(d, pit)) com.dragon.drill.game.pet.Pets.broadcastVisuals(lvl, d);
         checkLayerBreak(lvl, d);
         flushEffects(pit, d);
     }
@@ -433,7 +437,7 @@ public final class AbyssGame {
         int window = Balance.COMBO_WINDOW_TICKS + (k.has(M03) ? 5 : 0);
         if (k.has(M11)) window = 8;
         if (voidZone && !k.has(D10)) window = Math.min(window, Balance.VOIDZONE_COMBO_TICKS);
-        if (now - s.lastHitTick <= window) s.combo++;
+        if (now - s.lastHitTick <= window || com.dragon.drill.game.pet.Pets.comboLocked(s, now)) s.combo++;
         else s.combo = Math.max(k.has(M07) ? s.combo / 2 : 0, k.has(C20) ? Math.min(s.combo, 10 * team.n) : 0) + 1;
         s.lastHitTick = now;
         s.lastHitPos = new BlockPos(pos.getX(), l.y, pos.getZ());
@@ -444,7 +448,7 @@ public final class AbyssGame {
         double cc = Balance.critChance(s.level(Upgrade.CRIT)) + (k.has(M05) ? 0.04 : 0) + 0.02 * team.others(C06, s)
                 + (now < s.critBoostUntil ? 0.2 : 0) + (fever && k.has(F12) ? 0.2 : 0)
                 + (voidZone ? Balance.VOIDZONE_CRIT + (k.has(D10) ? 0.1 : 0) : 0)
-                + 0.01 * k.rank(M14) + (fever ? 0.02 * k.rank(F18) : 0) + (now < s.toolCritUntil ? 0.15 : 0) + (k.has(C19) ? Math.min(0.05, 0.01 * (team.n - 1)) : 0);
+                + 0.01 * k.rank(M14) + (fever ? 0.02 * k.rank(F18) : 0) + (now < s.toolCritUntil ? 0.15 : 0) + com.dragon.drill.game.pet.Pets.critAdd(s, now) + (k.has(C19) ? Math.min(0.05, 0.01 * (team.n - 1)) : 0);
         double sc = (k.has(M08) ? 0.015 : Balance.SUPER_CRIT_CHANCE) + 0.001 * k.rank(M17);
         if (now < s.handOfGodUntil) {
             cc *= 2;
@@ -484,7 +488,7 @@ public final class AbyssGame {
         }
         // fever gauge
         double gain = (1 + (k.has(F01) ? 0.2 : 0) + (k.has(C05) ? 0.35 : 0) + 0.06 * k.rank(F13)
-                + 0.03 * k.rank(C18) * (team.n - 1)) * (k.has(C11) ? 3 : 1)
+                + 0.03 * k.rank(C18) * (team.n - 1)) * (k.has(C11) ? 3 : 1) * com.dragon.drill.game.pet.Pets.feverGain(s)
                 * (now < s.feverPenaltyUntil ? 0.25 : 1) * (sector == Balance.S_HARD ? Balance.HARD_FEVER : 1)
                 * (crit && k.has(F04) ? 2 : 1);
         addFever(lvl, d, gain, now);
@@ -513,7 +517,8 @@ public final class AbyssGame {
                 + (k.has(C01) ? Math.min(0.8, 0.1 * (team.n - 1)) : 0)
                 + 0.06 * k.rank(M13) + Math.min(0.6, 0.03 * k.rank(C13) * (team.n - 1)) + 0.02 * team.othersRank(C15, s)
                 + (team.has(C21) ? 0.1 : 0) + (now < d.rallyUntil ? 0.3 : 0)
-                + (k.has(T21) ? 0.05 * Math.min(10, s.toolStacks) : 0);
+                + (k.has(T21) ? 0.05 * Math.min(10, s.toolStacks) : 0)
+                + com.dragon.drill.game.pet.Pets.powerAdd(s);
         double perHit = k.has(M11) ? 0.06 : 0.02;
         int cap = (Balance.comboCap(s.level(Upgrade.COMBO)) + (k.has(M09) ? 50 : 0) + 10 * k.rank(M15)) * (k.has(M11) ? 2 : 1);
         double m = add * (1 + perHit * Math.min(s.combo, cap)) * relic(s, d);
@@ -522,6 +527,7 @@ public final class AbyssGame {
         if (k.has(A11)) m *= 0.1;
         if (k.has(C11)) m *= 0.4;
         m *= Math.pow(1.6, team.others(C11, s));
+        m *= com.dragon.drill.game.pet.Pets.powerMult(d, now);
         if (k.has(D11)) m *= 5;
         return m;
     }
@@ -600,6 +606,7 @@ public final class AbyssGame {
         if ((c == Layer.ANCHOR || c == Layer.CORE) && drill && k.has(A08)) m *= 2.5;
         if ((c == Layer.ANCHOR || c == Layer.CORE) && drill) m *= 1 + 0.15 * k.rank(A16);
         if (c == Layer.ANCHOR || c == Layer.CORE) m *= ToolSkills.anchorBonus(s);
+        if (c == Layer.ANCHOR || c == Layer.CORE) m *= com.dragon.drill.game.pet.Pets.bossMult(s);
         if (!drill) {
             int si = l.sectorIndex(x, z);
             if (k.has(C08) && l.sectorHitBy[si] != null && !l.sectorHitBy[si].equals(s.id) && now - l.sectorHitTick[si] <= 40) m *= 1.4;
@@ -648,7 +655,7 @@ public final class AbyssGame {
             base = base.mul(1.5);
         }
         double vein = (k.has(J10) ? 1.35 : 1) * (l.event == Layer.EV_NEON ? Balance.NEON_VALUE : 1) * (1 + 0.04 * k.rank(J16))
-                * (fever && k.has(F19) ? 1.3 : 1) * (drill && k.has(J19) ? 1.5 : 1) * ToolSkills.veinBonus(s);
+                * (fever && k.has(F19) ? 1.3 : 1) * (drill && k.has(J19) ? 1.5 : 1) * ToolSkills.veinBonus(s) * com.dragon.drill.game.pet.Pets.veinMult(s);
         double goldMult = (k.has(J03) ? 45 : Balance.GOLD_MULT) + 3 * k.rank(J14);
         double replay = (k.has(J09) ? 0.05 : 0) + 0.01 * k.rank(J18);
         double hotJackpot = fever && k.has(F21) ? 2 : 1;
@@ -659,7 +666,7 @@ public final class AbyssGame {
                 else addFever(lvl, d, Balance.METEOR_FEVER * Balance.feverNeed(Math.max(1, team.n)), now);
             }
             case Layer.GOLD -> {
-                BigNum v = base.mul(goldMult * (k.has(J11) ? 0.2 : 1) * vein);
+                BigNum v = base.mul(goldMult * (k.has(J11) ? 0.2 : 1) * vein * com.dragon.drill.game.pet.Pets.goldMult(s));
                 pay(owner, s, v, false, pos, EffectBatchPacket.GOLD, replay, now);
                 if (k.has(F20)) addFever(lvl, d, 0.02 * Balance.feverNeed(Math.max(1, team.n)), now);
                 s.golds++;
@@ -679,6 +686,7 @@ public final class AbyssGame {
                 pay(owner, s, v, true, pos, EffectBatchPacket.DIAMOND, replay, now);
                 jackpot(lvl, d, owner, s, v, BannerPacket.DIAMOND);
                 d.diamonds++;
+                com.dragon.drill.game.pet.Pets.onVein(owner, s, false);
                 if (fever) achieve(owner, s, d, Achievement.FEVER_DIAMOND);
                 if (k.has(J08)) addFever(lvl, d, 0.25 * Balance.feverNeed(Math.max(1, team.n)), now);
                 if (k.has(C07)) d.teamGUntil = now + 100;
@@ -689,6 +697,7 @@ public final class AbyssGame {
                 pay(owner, s, v, true, pos, EffectBatchPacket.VOID, replay, now);
                 jackpot(lvl, d, owner, s, v, BannerPacket.VOID);
                 d.voids++;
+                com.dragon.drill.game.pet.Pets.onVein(owner, s, true);
                 achieve(owner, s, d, Achievement.VOID);
                 if (k.has(J08)) addFever(lvl, d, Balance.feverNeed(Math.max(1, team.n)), now);
                 if (k.has(J12)) s.handOfGodUntil = now + 600;
@@ -724,6 +733,7 @@ public final class AbyssGame {
         if (sector == Balance.S_RESONANT) {
             l.resonance = Math.min(Balance.RESONANCE_CAP, l.resonance + Balance.RESONANCE_STEP * (k.has(D07) ? 1.8 : 1));
         }
+        com.dragon.drill.game.pet.Pets.onBreak(owner, s, d);
     }
 
     /** Pays G (replay: the chance to pay twice, J09 / J18) and shows the number. */
@@ -814,6 +824,7 @@ public final class AbyssGame {
                     .mul((k.has(E06) ? 2.5 : 1) * (k.has(E11) ? 5 : 1) * (1 + 0.15 * k.rank(E16)));
             earn(p, s, v, true, now);
             s.spBonus += k.has(E06) ? 2 : 1;
+            com.dragon.drill.game.pet.Pets.onCore(p, s, l.index);
             if (feverOn(d, now) && k.has(F05)) extendFever(d, 30, 120);
             achieve(p, s, d, Achievement.CORE);
             sendSkills(p, s, d);
@@ -997,6 +1008,7 @@ public final class AbyssGame {
                             * rest * bonus * sync * share);
             earn(p, s, v, false, now);
             paid = paid.add(v);
+            com.dragon.drill.game.pet.Pets.onLayerBreak(p, s, l.index);
             if (sync > 1 && l.contrib.containsKey(s.id)) achieve(p, s, d, Achievement.SYNC);
             if (s.id.equals(mvp)) {
                 s.mvps++;
@@ -1258,6 +1270,45 @@ public final class AbyssGame {
 
     static void fxToPit(ServerLevel lvl, FxPacket f) {
         for (ServerPlayer p : lvl.players()) Network.sendToPlayer(p, f);
+    }
+
+    // ------------------------------------------------------------ for the pets (another package)
+
+    public static int pitPlayers() {
+        return team.n;
+    }
+
+    public static void earnPublic(ServerPlayer p, PlayerState s, BigNum v, boolean jackpot) {
+        earn(p, s, v, jackpot, p.serverLevel().getGameTime());
+    }
+
+    /** A pet hits a cell (like the drill: no combo, no ping). */
+    public static boolean hitCellPublic(ServerLevel lvl, AbyssData d, ServerPlayer owner, PlayerState s, Layer l, int i, BigNum dmg, byte kind,
+                                        long now) {
+        return hitCell(lvl, d, owner, s, l, i, dmg, kind, false, true, false, now);
+    }
+
+    /** One swing of this player (power, combo, fever, relics, skills). */
+    public static BigNum swingDamage(PlayerState s, AbyssData d, long now) {
+        return Balance.power(s.level(Upgrade.POWER), milestone(s)).mul(swingMultiplier(s, d, now, feverOn(d, now)));
+    }
+
+    /** fraction: of the gauge. */
+    public static void addFeverPublic(ServerLevel lvl, AbyssData d, double fraction, long now) {
+        addFever(lvl, d, fraction * Balance.feverNeed(Math.max(1, team.n)), now);
+    }
+
+    /** What a diamond vein on the floor would pay this player now. */
+    public static BigNum diamondWorth(PlayerState s, AbyssData d, long now) {
+        Layer f = d.floor();
+        double crowd = Balance.crowd(Math.max(1, team.n));
+        BigNum base = Balance.value(f == null ? d.depth : f.index, crowd).mul(Balance.valueMult(s.level(Upgrade.VALUE), milestone(s)))
+                .mul(relic(s, d) * gMult(s, d, now, false, false));
+        return base.mul(Balance.DIAMOND_MIN_MULT).max(s.rate.mul(Balance.DIAMOND_SECONDS));
+    }
+
+    public static void jackpotPublic(ServerLevel lvl, AbyssData d, ServerPlayer sp, PlayerState s, BigNum v) {
+        jackpot(lvl, d, sp, s, v, BannerPacket.DIAMOND);
     }
 
     // ------------------------------------------------------------ upgrades / skills
@@ -1540,6 +1591,8 @@ public final class AbyssGame {
         s.lastUnit = s.g.unitIndex();
         sendLevels(sp, s);
         sendSkills(sp, s, d);
+        s.petVisualsDirty = true;
+        com.dragon.drill.game.pet.Pets.sync(sp, s);
     }
 
     public static void onLogout(ServerPlayer sp) {

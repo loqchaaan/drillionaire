@@ -221,5 +221,21 @@
   "drillionaire.tree.tool_not_owned": "この道具を買うと強化できる（強化画面の［道具］）",
   "drillionaire.tree.need_all3": "威力・形・特殊の 3本の先を全部取ると開く",
   "drillionaire.screen.tools": "道具（掘るための必殺技）",
-  "drillionaire.banner.tool_result": "%s で %s ブロック"
+  "drillionaire.banner.tool_result": "%s で %s ブロック",
+  "drillionaire.pets.title": "ペット",
+  "drillionaire.pets.tree": "飼育ツリー ▶",
+  "drillionaire.pets.in": "戻す",
+  "drillionaire.pets.out": "連れ歩く",
+  "drillionaire.pets.loading": "読み込み中…",
+  "drillionaire.pets.header": "連れ歩き %s/%s ・ ペット %s 匹 ・ BP %s",
+  "drillionaire.pets.eggs": "卵 %s/%s（上から温める）",
+  "drillionaire.pets.no_eggs": "卵は 層ブレイク・コア・ダイヤ脈・虚空結晶 から出る",
+  "drillionaire.pets.pity": "★4 以上まで あと %s 個",
+  "drillionaire.pets.none": "まだペットがいない。卵を温めよう",
+  "drillionaire.pets.pick": "ペットを選んでください（ダブルクリックで 連れ歩く／戻す）",
+  "drillionaire.screen.pets": "ペット",
+  "drillionaire.tree.tab_pets": "ペット",
+  "drillionaire.tree.pick_pet": "ノードを選択してください（BP で習得。転生しても残る）",
+  "drillionaire.tree.need_bp": "BP が足りない（あと %s）",
+  "drillionaire.tree.need_30": "%s ノード取ると開く"
 }

@@ -45,7 +45,7 @@ public final class AbyssData extends SavedData {
     public final TreeMap<Long, Layer> layers = new TreeMap<>();
 
     // not saved
-    public long feverUntil, feverExtended, lastLayerBreak = -1000, teamGUntil, rallyUntil;
+    public long feverUntil, feverExtended, lastLayerBreak = -1000, teamGUntil, rallyUntil, howlUntil;
     public int feverBonusMult, feverBoosts;
     /** Meteors on their way: {x, z, impact tick}. */
     public final java.util.List<long[]> meteors = new java.util.ArrayList<>();

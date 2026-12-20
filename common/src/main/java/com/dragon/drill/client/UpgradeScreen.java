@@ -51,7 +51,9 @@ public class UpgradeScreen extends Screen {
         tree = addRenderableWidget(Button.builder(Component.empty(), b -> minecraft.setScreen(SkillTreeScreen.forSkills()))
                 .bounds(left + PANEL_W - 130, top - 24, 130, 20).build());
         toolsBtn = addRenderableWidget(Button.builder(Component.translatable("drillionaire.screen.tools"), b -> minecraft.setScreen(new ToolScreen()))
-                .bounds(left, by + 24, PANEL_W, 20).build());
+                .bounds(left, by + 24, PANEL_W / 2 - 2, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("drillionaire.screen.pets"), b -> minecraft.setScreen(new PetScreen()))
+                .bounds(left + PANEL_W / 2 + 2, by + 24, PANEL_W / 2 - 2, 20).build());
         refresh();
     }
 

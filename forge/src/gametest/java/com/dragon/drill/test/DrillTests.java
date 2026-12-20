@@ -123,14 +123,36 @@ public class DrillTests {
         check(h, Math.abs(p.getY() - (y + 1)) < 0.01, "the pad drops you onto the floor: " + p.position());
         check(h, Balance.pickTier(0, 0) == 0 && Balance.pickTier(200, 0) == 4 && Balance.pickTier(0, 5) == 3, "pick tiers");
 
+        // v0.6 pets: an egg hatches from the blocks you break, the pet comes out, gets exp, gives BP
+        com.dragon.drill.game.pet.Pets.addEgg(p, s, com.dragon.drill.game.pet.Pet.Egg.SHALLOW);
+        check(h, s.eggs.size() == 1 && s.pets.isEmpty(), "an egg to warm");
         // depth 0 blocks have 1 HP; the layer falls at 70%
         digFloor(abyss, d, p, s);
+        check(h, s.eggs.isEmpty() && s.pets.size() == 1 && s.petsOut.size() == 1, "the egg hatched, the pet is out: pets " + s.pets.size());
+        check(h, s.bpEarned >= 3 && com.dragon.drill.game.pet.Pets.bpAvailable(s) >= 3, "a new species gives BP: " + s.bpEarned);
+        com.dragon.drill.network.PetPacket nodePkt = new com.dragon.drill.network.PetPacket(com.dragon.drill.network.PetPacket.NODE,
+                com.dragon.drill.game.pet.PetNode.H2.ordinal());
+        com.dragon.drill.game.pet.Pets.action(p, nodePkt.action(), nodePkt.arg());
+        check(h, s.petTree[com.dragon.drill.game.pet.PetNode.H2.ordinal()] == 0, "H2 needs H1 first");
+        com.dragon.drill.game.pet.Pets.action(p, com.dragon.drill.network.PetPacket.NODE, com.dragon.drill.game.pet.PetNode.H1.ordinal());
+        check(h, s.petTree[com.dragon.drill.game.pet.PetNode.H1.ordinal()] == 1, "pet tree H1 taken");
         check(h, d.depth == 1, "the floor fell (depth " + d.depth + ")");
+        check(h, !d.layers.get(d.depth + Balance.REAL_AHEAD - 1).draft && d.layers.get(d.depth + Balance.REAL_AHEAD).draft,
+                "the draft that came near was rolled again");
+        check(h, abyss.getBlockState(new BlockPos(0, Pit.yOf(d.depth + Balance.LOOKAHEAD - 1), 0)).getBlock() instanceof PitBlock,
+                "the 20th layer down is real blocks");
         check(h, abyss.getBlockState(new BlockPos(0, y, 0)).isAir() || abyss.getBlockState(new BlockPos(1, y, 1)).isAir(),
                 "the fallen layer is gone from the world");
         check(h, !s.g.isZero(), "breaking earns G");
         check(h, d.blocks > 0 && !d.bestHit.isZero() && !d.richest.isZero(), "records: blocks " + d.blocks);
         check(h, d.feverFill > 0, "swings fill the fever gauge");
+        com.dragon.drill.game.pet.Pet firstPet = s.pets.get(0);
+        long expBefore = firstPet.exp + firstPet.lv * 100000L;
+        digFloor(abyss, d, p, s);
+        check(h, firstPet.exp + firstPet.lv * 100000L > expBefore, "the pet out gets exp: Lv " + firstPet.lv);
+        PlayerState rePets = PlayerState.reloadForTests(s);
+        check(h, rePets.pets.size() == 1 && rePets.petsOut.size() == 1 && rePets.pets.get(0).species == firstPet.species
+                && rePets.petTree[com.dragon.drill.game.pet.PetNode.H1.ordinal()] == 1, "pets survive save + load");
 
         // upgrades and skills
         s.g = BigNum.of(1e6);
@@ -172,6 +194,11 @@ public class DrillTests {
         s.levels[Upgrade.POWER.ordinal()] = 200;
         digFloor(abyss, d, p, s);
         check(h, d.depth == 20, "reached depth 20: " + d.depth);
+        // v0.5.1: 20 layers under the floor; the first 5 real, the rest drafts (rolled again when they come near)
+        check(h, d.layers.containsKey(d.depth + Balance.LOOKAHEAD - 1) && !d.layers.containsKey(d.depth + Balance.LOOKAHEAD),
+                "20 layers ready: up to " + d.layers.lastKey());
+        check(h, !d.layers.get(d.depth + Balance.REAL_AHEAD - 1).draft && d.layers.get(d.depth + Balance.REAL_AHEAD).draft,
+                "the near 5 real, the rest drafts");
         check(h, d.radius == Balance.RADIUS_WIDE, "the pit widened: " + d.radius);
         Layer f = d.floor();
         check(h, f.radius == Balance.RADIUS_WIDE && f.anchorsTotal == 4 && f.coreLeft == 9,
@@ -239,6 +266,8 @@ public class DrillTests {
                 "collapse: relics " + d.relics + " depth " + d.depth + " radius " + d.radius);
         check(h, s.level(Upgrade.POWER) == 0 && s.g.isZero() && s.skills.count() == 0, "collapse resets upgrades, G and skills");
         check(h, !s.owns(Tool.SHOVEL) && ToolTree.rank(s.toolTree, Tool.SHOVEL, ToolTree.AWAKEN) == 1, "tools reset, their trees stay");
+        check(h, !s.pets.isEmpty() && s.petTree[com.dragon.drill.game.pet.PetNode.H1.ordinal()] == 1,
+                "pets and the pet tree stay through the collapse: pets " + s.pets.size() + " eggs " + s.eggs.size());
 
         // phase 3: RP and relics
         check(h, d.rpTotal == 3 && s.rpAvailable(d.rpTotal) == 3, "RP after the first collapse: " + d.rpTotal);

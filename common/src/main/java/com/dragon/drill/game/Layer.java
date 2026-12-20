@@ -32,6 +32,8 @@ public final class Layer {
     public byte event;
     /** The core is a true core (5x5, from depth 150 with the Endbreaker relic). */
     public boolean trueCore;
+    /** Made ahead of time (deeper than REAL_AHEAD): its contents are rolled again, with the skills of that moment, when it comes near. */
+    public boolean draft;
     /** Blocks broken by each player (the MVP; the layer break payout is split by it). */
     public final Map<UUID, Integer> contrib = new HashMap<>();
 
@@ -98,6 +100,7 @@ public final class Layer {
         t.putDouble("resonance", resonance);
         t.putByte("event", event);
         t.putBoolean("trueCore", trueCore);
+        t.putBoolean("draft", draft);
         ListTag dl = new ListTag();
         damage.forEach((i, v) -> {
             CompoundTag c = v.save();
@@ -118,6 +121,7 @@ public final class Layer {
         byte[] s = t.getByteArray("sectors");
         System.arraycopy(s, 0, l.sectors, 0, Math.min(s.length, 9));
         l.total = t.getInt("total");
+        l.draft = t.getBoolean("draft");
         l.alive = t.getInt("alive");
         l.anchorsTotal = t.getInt("anchorsTotal");
         l.anchorsLeft = t.getInt("anchorsLeft");
